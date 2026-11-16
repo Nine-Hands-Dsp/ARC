@@ -847,7 +847,7 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
     addHeader (m, menuLnf.f, icoPedal, accent, "Arc", "Electronic bow  v" + String (JucePlugin_VersionString));
     PopupMenu factory, load, save;
     for (int i = 0; i < InfiniteBowProcessor::numFactoryPresets; ++i)
-        factory.addItem (100 + i, String (i + 1) + ". " + InfiniteBowProcessor::factoryPresets[i].name, true, i == proc.currentPreset.load());
+        NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + InfiniteBowProcessor::factoryPresets[i].name, icoDot, true, i == proc.currentPreset.load());
     for (int slot = 1; slot <= 9; ++slot)
     {
         const bool exists = proc.hasUserPreset (slot);
@@ -861,15 +861,13 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
 
     PopupMenu midi;
     midi.addSectionHeader ("MIDI Learn");
-    for (int i = 0; i < InfiniteBowProcessor::numLearn; ++i)
-        midi.addItem (1000 + i, "Learn: " + String (InfiniteBowProcessor::learnDef (i).name) + "  (" + ccText (i) + ")", true, lt == i);
+    for (int i : { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 16 })
+        NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (InfiniteBowProcessor::learnDef (i).name) + " (" + ccText (i) + ")", i >= 16 ? icoSwitch : icoMidi, true, lt == i);
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
     midi.addItem (1201, "Clear all MIDI assignments");
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, ! proc.midiFsToggle.load());
-    midi.addSeparator();
-    NineHandsWindow::addProgramChangeInfo (midi);
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
 
