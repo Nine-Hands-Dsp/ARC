@@ -35,15 +35,15 @@ const InfiniteBowProcessor::LearnDef& InfiniteBowProcessor::learnDef (int i)
         { "tone",     "Tone",            -1, learnContinuous, 0 },
         { "life",     "Life",            -1, learnContinuous, 0 },
         { "glide",    "Glide",           -1, learnContinuous, 0 },
-        { "wet",      "Bow Level",       -1, learnContinuous, 0 },
+        { "wet",      "Bow level",       -1, learnContinuous, 0 },
         { "dry",      "Dry",             -1, learnContinuous, 0 },
         { "space",    "Space",           -1, learnContinuous, 0 },
         { "output",   "Output",          -1, learnContinuous, 0 },
         { "layer",    "Mode button",     -1, learnToggle,     2 },   // >= 64 : réglages cyan
         { "mode",     "Voice",           -1, learnSelector,   3 },   // 0-42 Normal, 43-85 Harmonic, 86-127 Harmonic+
         { "preset",   "Preset",          -1, learnSelector,   numFactoryPresets },   // CC réparti sur les 8 presets
-        { "bow",      "Bow footswitch",  -1, learnFootswitch, 0 },
-        { "hold",     "Hold footswitch", -1, learnFootswitch, 0 },   // aucun CC par défaut depuis v2.7.1 (avant : CC64)
+        { "bow",      "Bow",  -1, learnFootswitch, 0 },
+        { "hold",     "Hold", -1, learnFootswitch, 0 },   // aucun CC par défaut depuis v2.7.1 (avant : CC64)
     };
     return defs[juce::jlimit (0, numLearn - 1, i)];
 }
