@@ -478,6 +478,7 @@ void InfiniteBowProcessor::setStateInformation (const void* data, int sizeInByte
                 const int h = juce::roundToInt (uiScale.load() * 743.0f);
                 for (int i = 0; i < 3; ++i) if (uiScale.load() > 0.0f && std::abs (h - hs[i]) <= 2) idx = i;
                 uiSizeIdx.store (juce::jlimit (-1, 2, (int) state.getProperty ("uiSize", idx)));
+                uiSizeIdx.store (-1);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
             }
             // assignations MIDI Learn (ancien projet sans ces propriétés : ancienne table d'usine Hold = CC64, le reste non assigné)
             constexpr int oldFactoryHoldCC = 64;   // table d'usine < 2.7.1
