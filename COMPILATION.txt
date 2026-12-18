@@ -1,0 +1,23 @@
+ARC v3.3.0 - NINE HANDS | DSP - compilation en local
+====================================================
+
+Contenu : toutes les sources du plugin (C++ JUCE), le CMakeLists.txt et les images / polices
+integrees au plugin. JUCE 8.0.15 est telecharge automatiquement a la premiere compilation
+(depot public juce-framework/JUCE, aucun compte GitHub necessaire, connexion internet requise
+la premiere fois seulement).
+
+WINDOWS
+  Prerequis : Visual Studio 2022 avec "Developpement Desktop en C++", CMake 3.22 ou plus, Git.
+  Double-cliquer build_windows.bat (ou dans NineHands Compilateur : choisir ce dossier).
+  Resultat : build\Arc_artefacts\Release\VST3\Arc.vst3
+  A copier dans C:\Program Files\Common Files\VST3 (ou le dossier VST3 de votre choix).
+
+MACOS
+  Prerequis : Xcode, CMake 3.22 ou plus, Git.
+  ./build_mac.sh
+  Resultat : build/Arc_artefacts/Release/VST3/Arc.vst3 et build/Arc_artefacts/Release/AU/Arc.component
+  A copier dans ~/Library/Audio/Plug-Ins/VST3 et ~/Library/Audio/Plug-Ins/Components.
+
+Commandes manuelles equivalentes :
+  cmake -B build
+  cmake --build build --config Release

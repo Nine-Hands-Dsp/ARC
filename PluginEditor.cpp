@@ -275,6 +275,7 @@ void InfiniteBowEditor::drawKnobs (Graphics& g)
                          .scaled (d / (float) marker.getWidth()).rotated (ang).translated (kd.x, kd.y);
             };
             g.setImageResamplingQuality (Graphics::highResamplingQuality);
+            g.setOpacity (1.0f);   // JUCE dessine les images avec l'opacité de la dernière couleur : on la remet à 100 % (repère à 47 % au minimum)
             const float span = blurSpan[i];
             if (span <= 0.0f) g.drawImageTransformed (marker, place (a));
             else
