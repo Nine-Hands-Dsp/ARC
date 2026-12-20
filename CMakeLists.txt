@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Arc VERSION 3.3.2 LANGUAGES C CXX)
+project(Arc VERSION 3.3.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,7 +31,7 @@ if(APPLE)
 endif()
 
 juce_add_plugin(Arc
-    COMPANY_NAME                "NINE HANDS | DSP"
+    COMPANY_NAME                "Nine Hands DSP"
     PRODUCT_NAME                "Arc"
     PLUGIN_MANUFACTURER_CODE    Wiga
     PLUGIN_CODE                 ArcB
