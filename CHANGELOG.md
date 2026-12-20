@@ -1,5 +1,8 @@
 # ARC - historique des modifications
 
+## 3.3.3 (20 déc. 2026)
+- Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
+
 ## 3.3.2 (6 déc. 2026)
 - Repère des potards : plus transparent (47 %) quand le potard est au minimum. Images (verres, repères, interrupteurs) toujours dessinées à 100 % d'opacité : JUCE les dessinait avec l'opacité de la dernière couleur choisie (texte ou trait semi-transparent), d'où des éléments qui changeaient de luminosité ou devenaient transparents.
 
