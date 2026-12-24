@@ -131,7 +131,9 @@ public:
     void reset()
     {
         picks.reset(); hp.reset(); hfHp.reset(); for (auto& f : lp) f.reset();
-        std::memset (ring, 0, sizeof (ring));
+        std::memset (ring, 0, sizeof (ring)); std::memset (ringQ, 0, sizeof (ringQ));
+        for (auto& f : qHp) f.reset();
+        qMidi = 1000.0f;
         std::fill (std::begin (hfHist), std::end (hfHist), 0.0f);
         std::fill (std::begin (enHist), std::end (enHist), 0.0f);
         std::fill (std::begin (envHist), std::end (envHist), -120.0f);
@@ -140,6 +142,14 @@ public:
         sinceOnsetDec = 1 << 24; onsetAge = 1 << 20;
         have = false; pick = false; justPicked = false; held = lastRaw = 0.0f; clarity = 0.0f;
         candCount = 0; candMidi = -1.0f; lastTau = 0.0f; noteAge = 1 << 20; peakDb = -120.0f; gateLow = 1 << 20;
+    }
+
+    // coupe tout ce qui est sous la note tenue (ronflette 50 Hz, bruits de main)
+    void setQuietFilter()
+    {
+        qMidi = held;
+        const double fc = 0.62 * 440.0 * std::pow (2.0, (held - 69.0) / 12.0);
+        qHp[0].set (fsd, fc, 0.541, false); qHp[1].set (fsd, fc, 1.307, false);
     }
 
     // la note en cours est oubliee (silence, corde etouffee) : la prochaine attaque repart sans reference
@@ -181,11 +191,17 @@ public:
         if (++decCount < decim) return None;
         decCount = 0;
         ring[writePos] = y;
+        ringQ[writePos] = qHp[1].process (qHp[0].process (y));
         writePos = (writePos + 1) & (ringSize - 1);
         if (sinceOnsetDec < (1 << 24)) ++sinceOnsetDec;
         if (++hopCount < hop) return None;
         hopCount = 0;
-        return analyse (gateDb, lowListen);
+        if (have && std::fabs (held - qMidi) > 3.0f) setQuietFilter();
+        const Event e = analyse (gateDb, lowListen);
+        // note tenue par l'archet dont la mesure generale est brouillee (harmonique qui domine, corde qui faiblit) :
+        // ses mouvements restent suivis de proche en proche
+        if (e == None && gateLow == 0 && lowListen && have && ! pick && candCount == 0 && noteAge > (int) (0.12 * fsd) / hop) return followQuiet (false);
+        return e;
     }
 
     bool  hasPitch() const { return have; }
@@ -217,36 +233,40 @@ private:
         if (noteAge < (1 << 20)) ++noteAge;
         if (envDb >= gateDb) gateLow = 0; else if (envDb < gateDb - 6.0f) ++gateLow;
         const bool quiet = gateLow * hop * decim > (int) (0.040 * fs);
-        if (quiet) { pick = false; candCount = 0; if (! have || ! lowListen || envDb < gateDb - 32.0f) return None; }
+        if (quiet) { pick = false; candCount = 0; }
+        // bruit de fond de la guitare (souffle, ronflette) : appris quand rien ne joue ; en dessous, la note tenue ne bouge plus
+        if (quiet && ! lowListen) floorDb += (envDb - floorDb) * (envDb < floorDb ? 0.2f : 0.02f);
+        else floorDb = std::min (floorDb, envDb);
+        if (quiet && (! have || ! lowListen || envDb < std::max (floorDb + 5.0f, gateDb - 45.0f))) return None;
+
+        if (quiet) return followQuiet (true);
 
         float tau = 0.0f, clar = 0.0f;
         bool ok = detect (tau, clar);
         if (pick && have) ok = withoutOldNote (tau, clar, ok);
         clarity = clar;
-        if (! ok || clar < (quiet ? 0.92f : 0.65f)) return None;               // mesure ratee : la hauteur est gardee
+        if (! ok || clar < 0.65f) return None;               // mesure ratee : la hauteur est gardee
         float m = toMidi (tau);
 
         if (! have)
         {
             // premiere note : 2 mesures d'accord (3 si la forme d'onde est encore brouillee)
-            if (quiet || ! confirm (m, clar >= 0.87f ? 2 : 3)) return None;
+            if (! confirm (m, clar >= 0.87f ? 2 : 3)) return None;
             return accept (m, NewPicked);
         }
 
         const float dev = m - held, step = m - lastRaw;
 
         // ---- la meme note, ou un mouvement continu (bend, vibrato, slide) ----
-        if (std::fabs (dev) < 0.7f || (std::fabs (step) < 0.45f && std::fabs (dev) < 1.5f && clar > 0.85f))
+        if (std::fabs (dev) < 0.7f || (std::fabs (step) < 0.8f && std::fabs (dev) < 2.5f && clar > 0.85f))
         {
             const bool was = pick;
             if (was && std::fabs (dev) > 0.35f && ! confirm (m, 3)) return None;  // demi-ton voisin rejoue : a confirmer
             pick = false; candCount = 0; lastRaw = m;
-            held += dev * (was ? 1.0f : 0.5f);
+            held += dev * (was ? 1.0f : std::clamp (0.45f + 3.0f * std::fabs (dev), 0.45f, 0.85f));   // stable au repos, vif pendant un bend
             if (was) noteAge = 0;
             return was ? SameNote : Moved;
         }
-        if (quiet) return None;
-
         // ---- autre hauteur : la note tenue sonne-t-elle encore ? ----
         const float heldTau = toTau (held);
         const int ht = (int) std::lround (heldTau);
@@ -291,6 +311,50 @@ private:
         if (std::fabs (m - held) < 0.7f) { candCount = 0; return None; }
         if (! confirm (m, need)) return None;
         return accept (m, early ? NewPicked : NewLegato);
+    }
+
+    // Corde presque muette, son entretenu par l'archet : la hauteur est cherchee seulement autour de la derniere mesure (+- 3 demi-tons),
+    // sur un signal sans ronflette ni bruits graves. Bends, vibrato et tige sont suivis, jamais une autre note.
+    Event followQuiet (bool catchUp)
+    {
+        const float c0 = toTau (lastRaw);
+        const int lo = std::max (tauMin, (int) std::floor (c0 * 0.835f)), hi = std::min (tauMax, (int) std::ceil (c0 * 1.195f));
+        // periode courte : mesure sur plusieurs periodes a la fois, la precision d'un echantillon ne suffirait pas
+        const int k = std::clamp ((int) (0.008 * fsd / c0), 1, 4);
+        const int w = std::max ((int) (0.014 * fsd), (int) (1.5f * c0));
+        const int need = w + hi * k + k + 2;
+        if (hi - lo < 2 || need >= ringSize) return None;
+        for (int i = 0; i < need; ++i) lin[need - 1 - i] = ringQ[(writePos - 1 - i) & (ringSize - 1)];
+        linEnd = need;
+        auto corr = [&] (int t)
+        {
+            const float* p = lin + need - w; const float* q = p - t; float r = 0.0f, m = 1.0e-12f;
+            for (int i = 0; i < w; ++i) { r += p[i] * q[i]; m += p[i] * p[i] + q[i] * q[i]; }
+            return 2.0f * r / m;
+        };
+        // une periode seule, puis affinee sur k periodes autour de chaque candidat
+        int b = -1; float bs = -1.0f, bv = 0.0f;
+        for (int t = lo; t <= hi; ++t)
+        {
+            const float v = nsdf[t] = corr (t), s = v - 0.02f * std::fabs (toMidi ((float) t) - lastRaw);
+            if (s > bs) { bs = s; bv = v; b = t; }
+        }
+        if (b <= lo || b >= hi || bv < (catchUp ? 0.72f : 0.85f)) { candCount = 0; return None; }
+        float tau = parabola (b, nsdf[b - 1], nsdf[b], nsdf[b + 1]);
+        for (int j = 2; j <= k; ++j)
+        {
+            const int c = (int) std::lround (tau * (float) j);
+            float v[5]; int bi = 2;
+            for (int d = 0; d < 5; ++d) { v[d] = corr (c + d - 2); if (v[d] > v[bi]) bi = d; }
+            if (bi == 0 || bi == 4 || v[bi] < 0.72f) break;
+            tau = parabola (c + bi - 2, v[bi - 1], v[bi], v[bi + 1]) / (float) j;
+        }
+        clarity = bv;
+        const float m = toMidi (tau), dev = m - held;
+        if (std::fabs (m - lastRaw) > 0.9f && (! catchUp || ! confirm (m, 4))) return None;     // perdu de vue pendant un geste tres rapide : rattrape
+        candCount = 0; lastRaw = m;
+        held += dev * std::clamp (0.30f + 3.0f * std::fabs (dev), 0.30f, 0.85f);
+        return Moved;
     }
 
     // la meme hauteur (a 0,35 demi-ton pres) doit revenir n fois de suite
@@ -514,11 +578,12 @@ private:
     int decim = 6, tauMin = 5, tauMax = 240, wMin = 96, hfLen = 120;
     float relCoef = 0, fastCoef = 0, hfCoef = 0, gateLin = 1.0e-3f;
     PickDetector picks;
-    TrackBiquad hp, hfHp, lp[3];
+    TrackBiquad hp, hfHp, lp[3], qHp[2];
+    float qMidi = 1000.0f, ringQ[ringSize] {};
     float ring[ringSize] {}, lin[ringSize] {}, nsdf[maxLag + 4] {}, nsdfB[maxLag + 4] {}, clean[2 * maxLag + 4] {};
     float oldTau = 0.0f, envAtPick = -120.0f;
     float hfHist[recent + 2] {}, enHist[recent + 2] {}, envHist[32] {};
-    float hfE = 0, hfBlock = 0, hfPrev = 0, enPrev = 0, enBlock = 0, fastE = 0, env = 0, envDb = -120.0f, peakDb = -120.0f;
+    float hfE = 0, hfBlock = 0, hfPrev = 0, enPrev = 0, enBlock = 0, fastE = 0, env = 0, envDb = -120.0f, peakDb = -120.0f, floorDb = -120.0f;
     int hfCount = 0, decCount = 0, hopCount = 0, writePos = 0, envPos = 0, linEnd = 0, avail = 0, lastTop = 0;
     int sinceOnsetDec = 1 << 24, onsetAge = 1 << 20, noteAge = 1 << 20, gateLow = 0;
     int keyIdx[maxKeys] {};
