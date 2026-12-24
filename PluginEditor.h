@@ -73,7 +73,7 @@ private:
     juce::RangedAudioParameter* knobParam (int i) const;
     void setKnob (int i, float v01, bool gesture);
     int dragKnob = -1; float dragLastY = 0.0f;
-    float knobAngle[7] {}, knobDrawn[7] {}, blurSpan[7] {}, blurDir[7] {};
+    float knobAngle[7] {};
 
     // ------------------------------------------------------------- menus, MIDI Learn, taille
     void showContextMenu (juce::Point<float> u);
@@ -103,6 +103,8 @@ private:
 
     InfiniteBowProcessor& proc;
     juce::Image background, bgCache, ledOrange[2], ledCyan[2], marker;
+    juce::Image markerFit, ledOrangeFit[2], ledCyanFit[2];   // réduites une fois à leur taille physique (bords nets)
+    float physSeen = 0.0f;                                    // échelle physique relevée dans paint, lue par le timer
     std::unique_ptr<juce::Drawable> arcLogo, nhLogo;
     juce::Typeface::Ptr poppinsMed, poppinsReg, poppinsBold;
     NineHandsMenu::MenuLnf menuLnf;
@@ -132,7 +134,8 @@ private:
     float statusAlpha = 0.0f;
     int lastCC = -1, lastCCVal = 0;
     juce::String drawnStatus, drawnPreset, drawnDisplayKey;
-    float dStatusA = -1.0f, dLevel = -1.0f, dPos = -1.0f;
+    float dStatusA = -1.0f, dLevel = -1.0f, dPos = -1.0f, dDist = -1.0f;
+    float shownDistance = 0.7f; int presetSerialSeen = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (InfiniteBowEditor)
 };

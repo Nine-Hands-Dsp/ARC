@@ -44,6 +44,7 @@ const InfiniteBowProcessor::LearnDef& InfiniteBowProcessor::learnDef (int i)
         { "preset",   "Preset",          -1, learnSelector,   numFactoryPresets },   // CC réparti sur les 8 presets
         { "bow",      "Bow",  -1, learnFootswitch, 0 },
         { "hold",     "Hold", -1, learnFootswitch, 0 },   // aucun CC par défaut depuis v2.7.1 (avant : CC64)
+        { "distance", "Distance", -1, learnContinuous, 0 },   // v3.4 : approcher / éloigner l'archet (pédale d'expression)
     };
     return defs[juce::jlimit (0, numLearn - 1, i)];
 }
@@ -61,6 +62,16 @@ void InfiniteBowProcessor::resetMidiMap()
 }
 
 //==============================================================================
+// hauteur de l'archet au-dessus de la corde : contact .. 2 mm (hauteur normale) .. 12 mm, puis plus d'effet sur la corde
+juce::String InfiniteBowProcessor::distanceText (float v)
+{
+    constexpr float n = wiga::BowEngine::kNormalDistance;
+    if (v >= 0.995f) return "Contact";
+    if (v <= 0.005f) return "Off the string";
+    const float mm = v >= n ? 2.0f * (1.0f - v) / (1.0f - n) : 2.0f + 10.0f * std::pow (1.0f - v / n, 1.2f);
+    return juce::String (mm, 1) + " mm";
+}
+
 static juce::String pct (float v, int) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
 
 juce::AudioProcessorValueTreeState::ParameterLayout InfiniteBowProcessor::createLayout()
@@ -148,6 +159,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout InfiniteBowProcessor::create
         AudioParameterBoolAttributes().withStringFromValueFunction ([] (bool v, int)
         { return String (v ? "Cyan" : "Orange"); })));
 
+    // v3.4 : toujours en dernier (les automations des projets existants gardent leurs numéros)
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "distance", 1 }, "Distance",
+        NormalisableRange<float> (0.0f, 1.0f), wiga::BowEngine::kNormalDistance,
+        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return distanceText (v); })));
+
     return { p.begin(), p.end() };
 }
 
@@ -182,6 +198,8 @@ InfiniteBowProcessor::InfiniteBowProcessor()
         learnRaw[i]   = apvts.getRawParameterValue (learnDef (i).id);
         pendingValue[i].store (0.0f);
         pendingSet[i].store (false);
+        deliveredNorm[i].store (-1.0f);
+        if (learnParam[i] != nullptr) seenNorm[i] = learnParam[i]->getValue();
     }
     resetMidiMap();
     startTimerHz (60);
@@ -229,24 +247,25 @@ void InfiniteBowProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     // --- paramètres du moteur ---
     wiga::BowParams bp;
-    bp.attackSec  = pAttack->load (std::memory_order_relaxed);
-    bp.releaseSec = pRelease->load (std::memory_order_relaxed);
-    bp.sustain    = pSustain->load (std::memory_order_relaxed);
+    bp.attackSec  = effective (0);
+    bp.releaseSec = effective (1);
+    bp.sustain    = effective (2);
     bp.mode       = juce::jlimit (0, 2, (int) std::lround (pMode->load (std::memory_order_relaxed)));
-    bp.position   = pPosition->load (std::memory_order_relaxed);
-    bp.tone       = pTone->load (std::memory_order_relaxed);
-    bp.glideMs    = pGlide->load (std::memory_order_relaxed);
-    bp.life       = pLife->load (std::memory_order_relaxed);
-    bp.buzz       = pBuzz->load (std::memory_order_relaxed);
-    bp.gateDb     = pSens->load (std::memory_order_relaxed);
+    bp.position   = effective (4);
+    bp.tone       = effective (6);
+    bp.glideMs    = effective (8);
+    bp.life       = effective (7);
+    bp.buzz       = effective (5);
+    bp.gateDb     = effective (3);
     bp.bow        = pBow->load (std::memory_order_relaxed) > 0.5f;
     bp.hold       = pHold->load (std::memory_order_relaxed) > 0.5f || midiHold.load();
+    bp.distance   = effective (learnDistance);
     bp.feedback   = pFeedback->load (std::memory_order_relaxed);
     engine.setParams (bp);
 
-    dryGain.setTargetValue (pDry->load (std::memory_order_relaxed));
-    wetGain.setTargetValue (pWet->load (std::memory_order_relaxed));
-    outGain.setTargetValue (juce::Decibels::decibelsToGain (pOutput->load (std::memory_order_relaxed)));
+    dryGain.setTargetValue (effective (10));
+    wetGain.setTargetValue (effective (9));
+    outGain.setTargetValue (juce::Decibels::decibelsToGain (effective (12)));
     fxMix.setTargetValue (bp.bow ? 1.0f : 0.0f);   // BOW relevé = bypass (fondu de 20 ms, sans clic)
 
     if (wetBuffer.getNumSamples() < n)
@@ -266,7 +285,7 @@ void InfiniteBowProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
 
     // --- espace (réverbération sur le son d'archet) ---
-    const float space = pSpace->load (std::memory_order_relaxed);
+    const float space = effective (11);
     if (std::abs (space - lastSpace) > 0.001f)
     {
         juce::Reverb::Parameters rp;
@@ -313,6 +332,8 @@ void InfiniteBowProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     uiPitchHz.store (engine.getPitchHz());
     uiState.store (engine.getState());
     uiLevel.store (engine.getStringLevel());
+    uiDistance.store (engine.getDistance());
+    lastBlockMs.store (juce::Time::getMillisecondCounter());
     uiFeedback.store (engine.getFeedbackAmount());
     uiFbHarm.store (engine.getFeedbackHarmonic());
 }
@@ -324,6 +345,39 @@ void InfiniteBowProcessor::queueParam (int i, float norm01)
 {
     pendingValue[i].store (juce::jlimit (0.0f, 1.0f, norm01), std::memory_order_relaxed);
     pendingSet[i].store (true, std::memory_order_release);
+}
+
+// valeur réellement jouée (unités du réglage) : celle du CC tant que rien d'autre n'a changé le paramètre
+float InfiniteBowProcessor::effective (int i)
+{
+    auto* prm = learnParam[i];
+    const float raw = learnRaw[i]->load (std::memory_order_relaxed);
+    if (! live[i]) return raw;
+    const float now = prm->convertTo0to1 (raw);
+    if (std::abs (now - seenNorm[i]) > 1.0e-4f)
+    {
+        seenNorm[i] = now;
+        if (std::abs (now - deliveredNorm[i].load (std::memory_order_relaxed)) > 1.0e-3f) { live[i] = false; return raw; }
+    }
+    return prm->convertFrom0to1 (liveValue[i]);
+}
+
+// course de la pédale : apprise sur ce qu'elle envoie, petites zones mortes aux butées, sens
+float InfiniteBowProcessor::mapPedal (float raw)
+{
+    if (raw < pedalMin.load (std::memory_order_relaxed)) pedalMin.store (raw);
+    if (raw > pedalMax.load (std::memory_order_relaxed)) pedalMax.store (raw);
+    const float lo = pedalMin.load(), hi = pedalMax.load();
+    float v = hi - lo > 0.5f ? (raw - lo) / (hi - lo) : raw;
+    v = juce::jlimit (0.0f, 1.0f, (v - 0.02f) / 0.96f);
+    return pedalInvert.load (std::memory_order_relaxed) ? 1.0f - v : v;
+}
+
+juce::String InfiniteBowProcessor::pedalRangeText() const
+{
+    const float lo = pedalMin.load(), hi = pedalMax.load();
+    if (hi - lo <= 0.5f) return "auto";
+    return "auto " + juce::String (juce::roundToInt (lo * 127.0f)) + " - " + juce::String (juce::roundToInt (hi * 127.0f));
 }
 
 void InfiniteBowProcessor::handleMidi (const juce::MidiBuffer& midi)
@@ -360,7 +414,12 @@ void InfiniteBowProcessor::handleMidi (const juce::MidiBuffer& midi)
 
             const auto& d = learnDef (i);
             if (d.type == learnContinuous)
-                queueParam (i, (float) v / 127.0f);                       // lissage existant (DRY / BOW LEVEL / OUTPUT)
+            {
+                const float nv = i == learnDistance ? mapPedal ((float) v / 127.0f) : (float) v / 127.0f;
+                if (! live[i]) { live[i] = true; seenNorm[i] = learnParam[i]->convertTo0to1 (learnRaw[i]->load (std::memory_order_relaxed)); }
+                liveValue[i] = nv;
+                queueParam (i, nv);
+            }
             else if (d.type == learnToggle)
                 queueParam (i, v >= 64 ? 1.0f : 0.0f);
             else if (d.type == learnSelector)
@@ -400,8 +459,10 @@ void InfiniteBowProcessor::timerCallback()
         if (pendingSet[i].exchange (false, std::memory_order_acquire))
             if (auto* prm = learnParam[i])
             {
+                const float nv = pendingValue[i].load (std::memory_order_relaxed);
+                deliveredNorm[i].store (nv);
                 prm->beginChangeGesture();
-                prm->setValueNotifyingHost (pendingValue[i].load (std::memory_order_relaxed));
+                prm->setValueNotifyingHost (nv);
                 prm->endChangeGesture();
             }
 
@@ -433,6 +494,8 @@ void InfiniteBowProcessor::setCurrentProgram (int index)
     set ("dry", pr.dry);           set ("wet", pr.wet);
     set ("space", pr.space);       set ("output", pr.output);
     set ("feedback", pr.feedback);
+    if (ccMap[learnDistance].load() < 0) set ("distance", wiga::BowEngine::kNormalDistance);   // pilotée par une pédale : elle garde sa place
+    presetSerial.fetch_add (1);
 }
 
 const juce::String InfiniteBowProcessor::getProgramName (int index)
@@ -455,6 +518,9 @@ void InfiniteBowProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int i = 0; i < numLearn; ++i)
         state.setProperty (juce::String ("cc_") + learnDef (i).id, ccMap[i].load(), nullptr);
     state.setProperty ("midiFsToggle", midiFsToggle.load(), nullptr);
+    state.setProperty ("pedalInvert", pedalInvert.load(), nullptr);
+    state.setProperty ("pedalMin", pedalMin.load(), nullptr);
+    state.setProperty ("pedalMax", pedalMax.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -491,6 +557,10 @@ void InfiniteBowProcessor::setStateInformation (const void* data, int sizeInByte
             }
             if (untouched) resetMidiMap();   // ancienne table d'usine jamais modifiée -> plus aucune assignation
             midiFsToggle.store ((bool) state.getProperty ("midiFsToggle", false));
+            pedalInvert.store ((bool) state.getProperty ("pedalInvert", true));
+            pedalMin.store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMin", 1.0)));
+            pedalMax.store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMax", 0.0)));
+            presetSerial.fetch_add (1);
             apvts.replaceState (state);
         }
     }
@@ -546,9 +616,11 @@ bool InfiniteBowProcessor::loadUserPreset (int slot)
         {
             for (auto* prm : getParameters())
                 if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
-                    if (e->hasAttribute (rp->getParameterID()))
+                    if (e->hasAttribute (rp->getParameterID())
+                        && ! (rp->getParameterID() == "distance" && ccMap[learnDistance].load() >= 0))
                         rp->setValueNotifyingHost (rp->convertTo0to1 ((float) e->getDoubleAttribute (rp->getParameterID())));
             currentPreset = 100 + slot;
+            presetSerial.fetch_add (1);
             return true;
         }
     return false;

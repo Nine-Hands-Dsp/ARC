@@ -75,8 +75,9 @@ public:
     // Hold a CC64 par défaut (pédale de sustain, comme avant) ; les autres commandes ne sont pas assignées
     enum LearnType { learnContinuous, learnToggle, learnSelector, learnFootswitch };
     struct LearnDef { const char* id; const char* name; int defaultCC; int type; int positions; };
-    static constexpr int numLearn = 18;
-    static constexpr int learnLayer = 13, learnVoice = 14, learnPreset = 15, learnBow = 16, learnHold = 17;
+    static constexpr int numLearn = 19;
+    static constexpr int learnLayer = 13, learnVoice = 14, learnPreset = 15, learnBow = 16, learnHold = 17,
+                         learnDistance = 18;   // v3.4 : distance archet / corde (pédale d'expression)
     static const LearnDef& learnDef (int i);
     static int learnIndexOf (const juce::String& paramId);
     std::atomic<int>  ccMap[numLearn];          // numéro de CC de chaque commande, -1 = non assigné
@@ -84,6 +85,18 @@ public:
     std::atomic<int>  lastLearned { -1 };       // dernière commande apprise (lue et remise à -1 par la fenêtre)
     std::atomic<bool> midiFsToggle { false };   // footswitches MIDI : false = 127 on / 0 off, true = bascule à chaque appui
     void resetMidiMap();
+
+    // v3.4 pédale d'expression sur Distance : course réelle apprise toute seule (une pédale envoie souvent 2..116 au lieu de 0..127),
+    // butées exactes, et sens inversé par défaut comme sur Wharry et Crycat (clic droit sur DISTANCE)
+    std::atomic<bool>  pedalInvert { true };
+    std::atomic<float> pedalMin { 1.0f }, pedalMax { 0.0f };
+    void resetPedalRange() { pedalMin = 1.0f; pedalMax = 0.0f; }
+    juce::String pedalRangeText() const;
+    std::atomic<float> uiDistance { 0.7f };     // distance lissée, telle que jouée (0 = loin .. 1 = contact)
+    bool isProcessingRecently() const { return juce::Time::getMillisecondCounter() - lastBlockMs.load() < 300u; }
+    std::atomic<juce::uint32> lastBlockMs { 0 };
+    std::atomic<int>   presetSerial { 0 };      // augmente à chaque preset chargé : la fenêtre n'affiche pas ses réglages un par un
+    static juce::String distanceText (float v);
 
 private:
     // anti-gel : le MIDI (thread audio) met la valeur en file, le timer du processeur la transmet à l'hôte
@@ -96,6 +109,14 @@ private:
     juce::RangedAudioParameter* learnParam[numLearn] {};   // pointeurs mis en cache (aucune recherche par chaîne dans l'audio)
     std::atomic<float>* learnRaw[numLearn] {};
     int prevFsValue[numLearn] {};
+
+    // un CC agit tout de suite et exactement sur le son (y compris au rendu hors ligne du DAW, plus rapide que le temps réel) ;
+    // le paramètre suit par la file ci-dessus. Dès qu'un autre geste (souris, automation) change le paramètre, il reprend la main.
+    float effective (int learnIdx);
+    float mapPedal (float raw);
+    float liveValue[numLearn] {}, seenNorm[numLearn] {};
+    bool  live[numLearn] {};
+    std::atomic<float> deliveredNorm[numLearn];
 
     wiga::BowEngine engine;
     juce::Reverb reverb;

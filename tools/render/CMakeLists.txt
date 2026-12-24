@@ -16,5 +16,12 @@ target_sources(ArcRender PRIVATE main.cpp ${W}/PluginProcessor.cpp ${W}/PluginEd
 target_include_directories(ArcRender PRIVATE ${W})
 target_compile_definitions(ArcRender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
   JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0 JucePlugin_Name="Arc" JucePlugin_Build_VST3=0
-  JucePlugin_VersionString="3.1.2" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+  JucePlugin_VersionString="3.4.0" JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(ArcRender PRIVATE ArcAssets juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+
+# verification du plugin complet (tests/plugin_test.cpp)
+juce_add_console_app(ArcTest PRODUCT_NAME "ArcTest")
+target_sources(ArcTest PRIVATE ${W}/tests/plugin_test.cpp ${W}/PluginProcessor.cpp ${W}/PluginEditor.cpp ${W}/WindowMinSize.cpp)
+target_include_directories(ArcTest PRIVATE ${W})
+target_compile_definitions(ArcTest PRIVATE $<TARGET_PROPERTY:ArcRender,COMPILE_DEFINITIONS>)
+target_link_libraries(ArcTest PRIVATE ArcAssets juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)

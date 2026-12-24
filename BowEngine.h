@@ -1,12 +1,14 @@
 // =============================================================================
 //  Infinite Bow (NINE HANDS | DSP) - moteur DSP
 //  Simulation d'un archet électronique :
-//   1. suivi de hauteur monophonique (YIN) et détection d'attaque / d'étouffement
+//   1. suivi de hauteur monophonique (PitchTracker.h) et détection d'attaque / d'étouffement
 //   2. corde virtuelle (guide d'onde) accordée sur la note jouée, excitée par la
 //      vraie corde puis entretenue par une boucle "capteur -> ampli -> excitateur"
 //      avec contrôle automatique de gain (sustain infini)
 //   3. mode Harmonic : la corde virtuelle vibre sur son 2e (ou 3e) harmonique
 //   4. position de l'archet sur la corde (filtre en peigne), buzz, "vie"
+//   5. distance archet / corde (pédale d'expression) : plus près = plus fort, plus brillant, réponse plus rapide,
+//      jusqu'à la corde qui frise au contact ; plus loin = plus doux, plus rond, puis l'archet lâche la corde
 //  Aucune dépendance JUCE : testable hors DAW.
 // =============================================================================
 #pragma once
@@ -16,6 +18,7 @@
 #include <complex>
 #include <cstdint>
 #include <algorithm>
+#include "PitchTracker.h"
 
 namespace wiga
 {
@@ -34,32 +37,48 @@ struct BowParams
     float gateDb     = -45.0f; // seuil de détection
     bool  bow        = true;   // archet posé (on) / levé (off)
     bool  hold       = false;  // maintien infini, ignore l'étouffement
+    float distance   = 0.7f;   // proximité de l'archet : 0 = loin (la corde n'est plus entraînée) .. 0,7 = hauteur normale .. 1 = contact
     float feedback   = 0.0f;   // larsen simulé : 0 = off, 1 = bascule rapide et franche
+};
+
+// Commande continue (pédale d'expression, automation, potard) sans saccade : rampe linéaire vers chaque nouvelle valeur
+// sur l'intervalle mesuré entre deux valeurs, puis lissage à 2 pôles.
+class GestureSmoother
+{
+public:
+    void prepare (double sampleRate) { sr = sampleRate; k = 1.0f - (float) std::exp (-1.0 / (0.007 * sr)); snap (goal); }
+    void snap (float v) { goal = ramp = z1 = z2 = v; step = 0.0f; left = 0; since = 1 << 28; }
+    void set (float v)
+    {
+        if (v == goal) return;
+        left = (int) std::clamp ((double) since, 0.004 * sr, 0.05 * sr);
+        goal = v; step = (goal - ramp) / (float) left; since = 0;
+    }
+    float next()
+    {
+        if (since < (1 << 28)) ++since;
+        if (left > 0) { ramp += step; if (--left == 0) ramp = goal; }
+        z1 += (ramp - z1) * k; z2 += (z1 - z2) * k;
+        return z2;
+    }
+private:
+    double sr = 48000.0; float goal = 0, ramp = 0, step = 0, z1 = 0, z2 = 0, k = 1; int left = 0, since = 1 << 28;
 };
 
 class BowEngine
 {
 public:
+    static constexpr float kNormalDistance = 0.7f;
     enum State { Idle = 0, Waiting, Bowing, Releasing };
 
     void prepare (double sampleRate)
     {
         sr = sampleRate;
-        decim = std::max (1, (int) std::lround (sr / 24000.0));
-        fsd = sr / decim;
-
-        // --- analyse de hauteur (signal décimé) ---
-        yinSize = 2048;
-        yinRing.assign ((size_t) yinSize, 0.0f);
-        yinW = (int) std::lround (fsd * 0.032);                // ~32 ms d'intégration (au moins 1,5 période à 48 Hz)
-        tauMax = std::min ((int) (fsd / kMinHz) + 2, yinSize - yinW - 4);
-        tauMin = std::max (2, (int) (fsd / kMaxHz));
-        frame.assign ((size_t) (yinW + tauMax + 2), 0.0f);
-        dBuf.assign ((size_t) (tauMax + 2), 0.0f);
-        hopD = std::max (32, (int) std::lround (fsd * 0.005)); // analyse toutes les ~5 ms
+        tracker.prepare (sr);
+        gDistance.prepare (sr); gPosition.prepare (sr); gTone.prepare (sr); gBuzz.prepare (sr);
 
         // --- corde virtuelle ---
-        int maxDelay = (int) (sr / 30.0) + 16;
+        int maxDelay = (int) (sr / 25.0) + 16;
         int sz = 1;
         while (sz < maxDelay) sz <<= 1;
         str.assign ((size_t) sz, 0.0f);
@@ -76,24 +95,24 @@ public:
 
     void reset()
     {
-        std::fill (yinRing.begin(), yinRing.end(), 0.0f);
+        tracker.reset();
+        gDistance.snap (params.distance); gPosition.snap (params.position); gTone.snap (params.tone); gBuzz.snap (params.buzz);
+        curDistance = params.distance; curTone = params.tone; bowGain = distanceGain (curDistance);
         std::fill (str.begin(), str.end(), 0.0f);
         std::fill (hist.begin(), hist.end(), 0.0f);
-        yinW_idx = 0; decimCount = 0; decimAcc = 0.0f; hopCount = 0;
         wIdx = 0; hIdx = 0;
         fastEnv = slowEnv = 0.0f;
         lpState = dcX1 = dcY1 = 0.0f; bpZ1 = bpZ2 = 0.0f;
         aEnv = 0.0f;
         state = Idle;
-        havePitch = false; changeCount = 0;
+        havePitch = false;
         swellLin = 0.0f; swell = 0.0f; susGain = 1.0f;
         sinceOnset = 1 << 30; quietTime = 0;
         modeFade = 1.0f; activeMode = params.mode; modeSwitching = false;
         lfoPhase = 0.0; driftA = driftB = driftTarget = 0.0f; driftCount = 0;
         injectSamples = 0;
-        lastFrameLevel = 0.0f;
         fbMix = 0.0f; fbTime = 0; fbPhase = 0.0; throbPhase = 0.0; fbHarm = 2; lastHarm = 0; lastHarmF0 = 0.0; stableHarm = 0; stableF0 = 0.0;
-        rawAge = 100; glideActive = false;
+        glideActive = false;
         armed = true; retrig = false; pickJump = false; muteCount = 0;
         for (int i = 0; i < kNumRes; ++i) resDrift[i] = resTarget[i] = 0.0f;
         baseHarm = 2; baseLog = std::log (220.0); swGain = 1.0f; swDown = false; pendingHarm = 2; evalCount = 0;
@@ -101,7 +120,11 @@ public:
         updateFilters (220.0);
     }
 
-    void setParams (const BowParams& p) { params = p; }
+    void setParams (const BowParams& p)
+    {
+        params = p;
+        gDistance.set (p.distance); gPosition.set (p.position); gTone.set (p.tone); gBuzz.set (p.buzz);
+    }
 
     // traite un échantillon mono, renvoie le signal "archet" (wet)
     float process (float x)
@@ -124,15 +147,17 @@ public:
             }
         }
 
-        // ---------------- analyse de hauteur ----------------
-        decimAcc += x;
-        if (++decimCount >= decim)
-        {
-            yinRing[(size_t) yinW_idx] = decimAcc / (float) decim;
-            yinW_idx = (yinW_idx + 1) % yinSize;
-            decimAcc = 0.0f; decimCount = 0;
-            if (++hopCount >= hopD) { hopCount = 0; analyse (gate); }
-        }
+        // ---------------- commandes continues (pédale d'expression, automation) ----------------
+        curDistance = gDistance.next();
+        const float curPosition = gPosition.next(), baseTone = gTone.next();
+        const float under = std::clamp (1.0f - curDistance / kNormalDistance, 0.0f, 1.0f);                   // 0 = hauteur normale, 1 = loin
+        const float over  = std::clamp ((curDistance - kNormalDistance) / (1.0f - kNormalDistance), 0.0f, 1.0f);   // 1 = contact
+        curTone = std::clamp (baseTone + 0.24f * over - 0.40f * under, 0.0f, 1.15f);
+        const float curBuzz = std::min (1.0f, gBuzz.next() + 0.5f * std::max (0.0f, over - 0.6f) / 0.4f);    // la corde frise contre l'archet
+
+        // ---------------- suivi de hauteur ----------------
+        // pendant le larsen, l'ampli entretiendrait la corde : les bends restent suivis même quand la vraie corde est presque muette
+        const int event = tracker.process (x, params.gateDb, state == Bowing && fbMix > 0.15f);
 
         // ---------------- attaque (nouvelle note pincée) ----------------
         // une attaque ne se redéclenche pas tant que la précédente n'est pas retombée
@@ -143,6 +168,11 @@ public:
             && fastEnv > gate * 1.5f
             && sinceOnset > (int) (0.08 * sr))
             onset();
+        // coup de médiator reconnu par le suivi de hauteur alors que l'archet ne joue pas (attaque douce, jeu rapide)
+        else if (params.bow && tracker.pickedNow() && (state == Idle || state == Releasing)
+                 && fastEnv > gate * 1.5f && sinceOnset > (int) (0.045 * sr))
+            onset();
+        if (event != PitchTracker::None) pitchEvent (event, gate);
         // nouvelle note pincée sans hauteur mesurée au bout de 150 ms : on garde la note tenue
         if (retrig && sinceOnset > (int) (0.15 * sr)) { retrig = false; pickJump = false; }
 
@@ -164,8 +194,7 @@ public:
         if (state == Waiting)
         {
             if (havePitch && freshPitch) startBowing();
-            else if (sinceOnset > (int) (0.15 * sr))
-                state = havePitch ? (startBowing(), Bowing) : Idle;
+            else if (sinceOnset > (int) (0.40 * sr)) state = Idle;      // pas de hauteur sûre : rien plutôt qu'une fausse note
         }
 
         if (state == Idle) { pushHist (0.0f); return 0.0f; }
@@ -185,7 +214,7 @@ public:
         // enveloppe de sortie (montée façon archet / extinction)
         if (state == Bowing)
         {
-            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec) * sr)));
+            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec * (1.0f + 1.2f * under - 0.6f * over)) * sr)));
             swell = swellLin * swellLin;
         }
         else if (state == Releasing)
@@ -244,9 +273,9 @@ public:
         dcX1 = lpState; dcY1 = s;
 
         const float A = kTarget * susGain;
-        if (params.buzz > 0.001f)
+        if (curBuzz > 0.001f)
         {
-            const float th = kTarget * (1.15f - 0.85f * params.buzz);
+            const float th = kTarget * (1.15f - 0.85f * curBuzz);
             if (s > th) s = th + (s - th) * 0.12f;
         }
 
@@ -271,14 +300,15 @@ public:
         const float bp = bpB0 * s + bpZ1;
         bpZ1 = bpZ2 - bpA1 * bp;            // forme transposée directe II (b1 = 0, b2 = -b0)
         bpZ2 = -bpB0 * s - bpA2 * bp;
-        float w = g * ((1.0f - kSat) * s + kSat * sat + kFund * bp) + inj;
+        const float drive = kSat + 0.30f * over - 0.25f * under;       // plus près : l'ampli de l'archet pousse plus fort
+        float w = g * ((1.0f - drive) * s + drive * sat + kFund * bp) + inj;
         w = kClip * fastTanh (w / kClip);
         str[(size_t) wIdx] = w;
         wIdx = (wIdx + 1) & mask;
         pushHist (s);
 
         // ---------------- position de l'archet ----------------
-        const double posFrac = 0.04 + 0.46 * (double) params.position;
+        const double posFrac = 0.04 + 0.46 * (double) curPosition;
         const float  delayed = readHist (posFrac * period);
         const float  norm = 1.0f / std::max (0.35f, (float) (2.0 * std::sin (3.14159265 * posFrac)));
         float out = (s - delayed) * norm;
@@ -297,7 +327,7 @@ public:
                 // une note attaquée fort accroche plus vite qu'une note jouée doucement
                 const double atk = (double) attackStrength;
                 const double bloom = (2.6 - 1.8 * (double) params.feedback) * (1.45 - 0.9 * atk);   // délai avant que ça "prenne"
-                const float target = (double) fbTime > bloom * sr ? params.feedback : 0.0f;
+                const float target = (double) fbTime > bloom * sr ? params.feedback * std::min (1.0f, 1.6f * (1.0f - under)) : 0.0f;
                 const double t = target > fbMix ? (1.6 - 0.8 * (double) params.feedback) * (1.4 - 0.8 * atk) : 0.06;
                 fbMix += (target - fbMix) * (float) (1.0 - std::exp (-1.0 / (t * sr)));
             }
@@ -375,21 +405,32 @@ public:
             voice *= 1.0f + (0.14f + 0.30f * loose) * fbMix * (float) std::sin (6.283185307 * throbPhase);
             m = fbMix * fbMix * (3.0f - 2.0f * fbMix) * swGain * (0.55f + 0.45f * grip);   // montée en S
         }
-        const float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
+        float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
+        edgeLp += edgeA * (mixed - edgeLp);
+        if (over > 0.0f)                                                       // tout près : son de cor, puis de guitare saturée
+        {
+            const float edge = mixed - edgeLp;                                 // harmoniques au-dessus de ~3 fois la note
+            const float hot = 0.30f * fastTanh ((mixed + 2.6f * over * edge) * (1.0f + 0.5f * over) / 0.30f);
+            mixed += (hot - mixed) * std::min (1.0f, over * 5.0f);
+        }
 
-        const float y = mixed * swell * modeFade * wob * 0.6f;
+        // la corde a une inertie : elle se charge vite quand l'archet approche, elle s'éteint un peu plus lentement quand il s'éloigne
+        const float gainGoal = distanceGain (curDistance);
+        bowGain += (gainGoal - bowGain) * (float) (1.0 / ((gainGoal > bowGain ? 0.045 - 0.02 * over : 0.080) * sr));
+
+        const float y = mixed * swell * modeFade * wob * bowGain * 0.6f;
         return 0.95f * fastTanh (y / 0.95f);                                   // garde-fou de niveau
     }
 
     // --------- télémétrie pour l'interface ---------
     float getPitchHz() const  { return havePitch ? (float) std::exp (logTarget) : 0.0f; }
     int   getState() const    { return (int) state; }
-    float getStringLevel() const { return std::min (1.0f, aEnv / kTarget) * swell; }
-    float getFeedbackAmount() const { return fbMix * swell; }
+    float getStringLevel() const { return std::min (1.0f, std::min (1.0f, aEnv / kTarget) * swell * bowGain); }
+    float getDistance() const { return curDistance; }          // 0 = loin .. 1 = contact, lissée
+    float getFeedbackAmount() const { return fbMix * swell * std::min (1.0f, bowGain); }
     int   getFeedbackHarmonic() const { return fbHarm; }
 
 private:
-    static constexpr double kMinHz = 48.0, kMaxHz = 1400.0;   // du G#1 (52 Hz, drop G#) à environ F6
     static constexpr float kTarget = 0.25f, kClip = 1.0f, kSat = 0.45f, kFund = 0.05f;
 
     float coef (double sec) const { return (float) std::exp (-1.0 / (sec * sr)); }
@@ -399,6 +440,15 @@ private:
         x = std::clamp (x, -3.0f, 3.0f);
         const float x2 = x * x;
         return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    }
+
+    // niveau selon la distance : 0 dB à la hauteur normale, +4 dB au contact, -9 dB à mi-chemin vers le haut, silence loin de la corde
+    static float distanceGain (float d)
+    {
+        if (d <= 0.004f) return 0.0f;
+        if (d < kNormalDistance) return std::pow (d / kNormalDistance, 1.5f);
+        const float v = std::min (1.0f, (d - kNormalDistance) / (1.0f - kNormalDistance));
+        return 1.0f + 0.64f * v - 0.06f * v * v;
     }
 
     void pushHist (float s) { hist[(size_t) hIdx] = s; hIdx = (hIdx + 1) & mask; }
@@ -427,8 +477,9 @@ private:
     void updateFilters (double loopHz)
     {
         // brillance relative à la note (6x à 96x la fréquence de boucle) : timbre homogène sur le manche
-        const double fc = std::min (loopHz * 6.0 * std::pow (2.0, params.tone * 4.0), sr * 0.45);
+        const double fc = std::min (loopHz * 6.0 * std::pow (2.0, curTone * 4.0), sr * 0.45);
         lpA = (float) (1.0 - std::exp (-6.283185307 * fc / sr));
+        edgeA = (float) (1.0 - std::exp (-6.283185307 * std::min (loopHz * 3.0, sr * 0.3) / sr));
         // retard de phase de la boucle (passe-bas + anti-DC) à la fréquence jouée
         const double w = 6.283185307 * loopHz / sr;
         const std::complex<double> z1 = std::polar (1.0, -w);
@@ -447,7 +498,7 @@ private:
     {
         sinceOnset = 0; armed = false; muteCount = 0;
         attackPeak = 0.0f; attackMeasured = false;
-        fbTime = 0; rawAge = 100; glideActive = false;
+        fbTime = 0; glideActive = false;
         // la corde virtuelle sonne encore : on ne la coupe pas (c'était le "poc" à chaque coup de médiator).
         // Elle continue sur la note tenue jusqu'à la mesure de la nouvelle hauteur (~25-40 ms),
         // puis reste en place (même note) ou change de note sans repartir de zéro.
@@ -455,14 +506,13 @@ private:
         {
             state = Bowing;
             retrig = true; pickJump = true;
-            freshPitch = false; changeCount = 0;
+            freshPitch = false;
             susGain = 1.0f; quietTime = 0;
             return;
         }
         retrig = false; pickJump = false;
         state = Waiting;
         freshPitch = false;
-        changeCount = 0;
         swellLin = 0.0f; swell = 0.0f;
         susGain = 1.0f; quietTime = 0;
         std::fill (str.begin(), str.end(), 0.0f);
@@ -538,136 +588,53 @@ private:
         swGain = 1.0f; swDown = false; pendingHarm = pick;
     }
 
-    // YIN (de Cheveigné & Kawahara 2002)
-    void analyse (float gate)
+    // résultat du suivi de hauteur (toutes les ~4 ms)
+    void pitchEvent (int event, float gate)
     {
-        ++rawAge;
-        const int n = yinW + tauMax;
-        int start = (yinW_idx - n + yinSize * 4) % yinSize;
-        double energy = 0.0;
-        for (int i = 0; i < n; ++i)
-        {
-            const float v = yinRing[(size_t) ((start + i) % yinSize)];
-            frame[(size_t) i] = v;
-            if (i >= tauMax) energy += (double) v * v;
-        }
-        lastFrameLevel = (float) std::sqrt (energy / yinW);
-        // pendant le larsen, l'ampli entretiendrait la corde : on continue de suivre les bends
-        // même quand la vraie corde est presque muette (seuil 30 dB plus bas)
-        const bool larsenListen = (state == Bowing && fbMix > 0.15f);
-        const float g2 = larsenListen ? gate * 0.0316f : gate;
-        if (lastFrameLevel < g2 * 0.7f) return;
-        // sous le seuil normal, seuls les mouvements continus (bends, vibrato) sont acceptés :
-        // un ronflement secteur ou un bruit ne peut pas être pris pour une nouvelle note
-        lowLevelOnly = larsenListen && lastFrameLevel < gate * 0.7f;
-        // juste après une attaque, la trame contient encore l'ancienne note
-        if ((state == Waiting || retrig) && sinceOnset < (int) (0.025 * sr)) return;
+        const double lf = tracker.logHz();
+        const bool settled = ! tracker.pickPending() && sinceOnset > (int) (0.025 * sr);
 
-        // fonction de différence, mise en forme sur la fin de la trame
-        const float* xs = frame.data() + tauMax;
-        dBuf[0] = 1.0f;
-        double running = 0.0;
-        for (int tau = 1; tau <= tauMax; ++tau)
-        {
-            double d = 0.0;
-            const float* xt = xs - tau;
-            for (int j = 0; j < yinW; ++j) { const float df = xs[j] - xt[j]; d += df * df; }
-            running += d;
-            dBuf[(size_t) tau] = running > 0.0 ? (float) (d * tau / running) : 1.0f;
-        }
+        if (! havePitch) { havePitch = true; logTarget = lf; freshPitch = true; if (state == Idle) maybeStart (gate); return; }
 
-        int best = -1;
-        for (int tau = tauMin; tau < tauMax; ++tau)
+        if (event == PitchTracker::Moved || event == PitchTracker::SameNote)
         {
-            if (dBuf[(size_t) tau] < 0.15f)
+            logTarget = lf; glideActive = false;                    // bends, vibrato : suivi immédiat, sans GLIDE
+            if (event == PitchTracker::Moved && ! settled) return;
+            freshPitch = true;
+            if (retrig)
             {
-                while (tau + 1 < tauMax && dBuf[(size_t) tau + 1] < dBuf[(size_t) tau]) ++tau;
-                best = tau; break;
+                // même note rejouée, la corde virtuelle sonnant encore : resynchronisée en douceur, sans bosse de volume
+                retrig = pickJump = false;
+                injectAmt = 0.08f; injectSamples = std::max (injectSamples, (int) (0.04 * sr));
             }
-        }
-        if (best < 0) return;                      // pas de hauteur fiable
-
-        const float a = dBuf[(size_t) best - 1], b = dBuf[(size_t) best], c = dBuf[(size_t) best + 1];
-        const float den = a - 2.0f * b + c;
-        const double shift = std::fabs (den) > 1.0e-9f ? 0.5 * (a - c) / den : 0.0;
-        const double f0 = fsd / ((double) best + std::clamp (shift, -0.5, 0.5));
-        if (f0 < kMinHz * 0.95 || f0 > kMaxHz) return;
-
-        const double lf = std::log (f0);
-        // sous le seuil normal (larsen), on n'accepte qu'une hauteur proche de la note suivie :
-        // un bend avance par petits pas, un ronflement ou un bruit tombe loin et est ignoré
-        if (lowLevelOnly && std::fabs (12.0 * (lf - logTarget) / std::log (2.0)) > 0.8) return;
-        const bool rawRecent = rawAge <= 4;                 // mesure précédente il y a moins de ~20 ms
-        const double jump = rawRecent ? 12.0 * (lf - lastRaw) / std::log (2.0) : 99.0;
-        lastRaw = lf; rawAge = 0;
-
-        if (retrig)
-        {
-            // première mesure après un nouveau coup de médiator, la corde virtuelle sonnant encore
-            retrig = false; freshPitch = true; lastRaw = lf;
-            const double st = 12.0 * (lf - logTarget) / std::log (2.0);
-            if (std::fabs (st) <= 0.45)
-            {
-                logTarget += (lf - logTarget) * 0.6;    // même note : on continue, on resynchronise juste la phase
-                pickJump = false;
-                injectAmt = 0.08f;                       // en douceur : pas de bosse de volume à chaque coup
-                injectSamples = std::max (injectSamples, (int) (0.04 * sr));
-                return;
-            }
-            else
-            {
-                changeCount = 1; candidate = lf;         // autre note : confirmée à la mesure suivante (~5 ms)
-            }
-            injectSamples = std::max (injectSamples, (int) (0.04 * sr));
+            else if (event == PitchTracker::SameNote && state == Idle) maybeStart (gate);
             return;
         }
-        if (! havePitch || ! freshPitch)
-        {
-            // première mesure après une attaque : on saute directement
-            if (state == Waiting || ! havePitch)
-            {
-                logTarget = lf; havePitch = true; freshPitch = true; changeCount = 0;
-                return;
-            }
-        }
 
-        const double semis = 12.0 * (lf - logTarget) / std::log (2.0);
-        if (std::fabs (semis) > 0.45)
+        // nouvelle note : GLIDE seulement si elle est liée (hammer-on, pull-off, slide)
+        const bool legato = event == PitchTracker::NewLegato;
+        logTarget = lf; freshPitch = true;
+        if (state == Bowing)
         {
-            const double fromCand = 12.0 * (lf - candidate) / std::log (2.0);
-            if (changeCount > 0 && std::fabs (fromCand) < 0.35 && ! lowLevelOnly)
-            {
-                // saut de note confirmé (hammer-on, pull-off, slide, nouvelle frette) : GLIDE s'applique
-                // note pincée : pas de GLIDE (c'est une nouvelle attaque) ; note liée : GLIDE
-                const float amtNew = pickJump ? 0.2f : 0.35f;   // note pincée : un peu d'attaque, sans bosse
-                logTarget = lf; changeCount = 0; glideActive = ! pickJump; pickJump = false;
-                if (state == Bowing) { injectSamples = (int) (0.04 * sr); injectAmt = amtNew; noteChanged(); }
-            }
-            else if (std::fabs (jump) < 0.6)
-            {
-                // la hauteur glisse en continu : c'est un bend, suivi immédiat sans GLIDE
-                logTarget = lf; changeCount = 0; glideActive = false;
-            }
-            else if (! lowLevelOnly)
-            {
-                changeCount = 1; candidate = lf;          // saut brusque : on attend une confirmation
-            }
+            glideActive = legato;
+            injectSamples = (int) (0.04 * sr); injectAmt = legato ? 0.35f : 0.2f;
+            noteChanged();
         }
-        else
-        {
-            changeCount = 0;
-            logTarget += (lf - logTarget) * 0.6;        // vibrato et petits bends
-        }
+        else if (state == Idle && ! legato) maybeStart (gate);
+        retrig = pickJump = false;
+    }
+
+    // la hauteur est arrivée après coup : l'archet prend la note si le coup de médiator est récent et que la corde sonne
+    void maybeStart (float gate)
+    {
+        if (params.bow && sinceOnset < (int) (0.6 * sr) && slowEnv > gate) { onset(); sinceOnset = (int) (0.05 * sr); freshPitch = true; }
     }
 
     BowParams params;
-    double sr = 48000.0, fsd = 24000.0;
-    int decim = 2;
-
-    std::vector<float> yinRing, frame, dBuf;
-    int yinSize = 2048, yinW = 512, tauMax = 343, tauMin = 17, hopD = 120;
-    int yinW_idx = 0, decimCount = 0, hopCount = 0;
-    float decimAcc = 0.0f, lastFrameLevel = 0.0f;
+    double sr = 48000.0;
+    PitchTracker tracker;
+    GestureSmoother gDistance, gPosition, gTone, gBuzz;
+    float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f, edgeLp = 0.0f, edgeA = 0.1f;
 
     std::vector<float> str, hist;
     int mask = 0, wIdx = 0, hIdx = 0;
@@ -681,10 +648,8 @@ private:
 
     State state = Idle;
     bool havePitch = false, freshPitch = false;
-    int changeCount = 0, rawAge = 100;
     bool glideActive = false;
-    double lastRaw = 0.0;
-    double logTarget = std::log (220.0), logCur = std::log (220.0), candidate = 0.0;
+    double logTarget = std::log (220.0), logCur = std::log (220.0);
 
     float swellLin = 0, swell = 0, susGain = 1.0f;
     int sinceOnset = 1 << 30, quietTime = 0, injectSamples = 0;
@@ -705,7 +670,6 @@ private:
     float swGain = 1.0f; bool swDown = false;
     float grip = 1.0f, gripTarget = 1.0f, attackPeak = 0.0f, attackStrength = 0.6f; bool attackMeasured = true;
     double wobblePhase = 0.0;
-    bool lowLevelOnly = false;
     bool armed = true, retrig = false, pickJump = false;
     int muteCount = 0;
     float injectAmt = 0.35f;
