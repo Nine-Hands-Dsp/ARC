@@ -61,7 +61,11 @@ public:
         z1 += (ramp - z1) * k; z2 += (z1 - z2) * k;
         return z2;
     }
+#ifdef ARC_TUNE
+public:
+#else
 private:
+#endif
     double sr = 48000.0; float goal = 0, ramp = 0, step = 0, z1 = 0, z2 = 0, k = 1; int left = 0, since = 1 << 28;
 };
 
@@ -87,7 +91,7 @@ public:
 
         fastA = coef (0.0005); fastR = coef (0.015);
         slowA = coef (0.040);  slowR = coef (0.400);
-        agcK  = 1.0f - coef (0.030); gainK = 1.0f - coef (0.040);
+        agcK  = 1.0f - coef (0.030); gainK = 1.0f - coef (0.040); pickK = 1.0f - coef (0.200);
         gestureUp = 1.0f - coef (0.025); gestureDown = 1.0f - coef (0.450);
         dcR   = (float) std::exp (-6.283185307 * 2.0 / sr);   // anti-DC à 2 Hz (peu de dispersion)
 
@@ -118,7 +122,9 @@ public:
         for (int i = 0; i < kNumRes; ++i) resDrift[i] = resTarget[i] = 0.0f;
         baseHarm = 2; baseLog = std::log (220.0); swGain = 1.0f; swDown = false; pendingHarm = 2; evalCount = 0;
         for (int i = 0; i < kNumRes; ++i) resSnap[i] = kRes[i];
-        updateFilters (220.0);
+        updateFilters (220.0); updatePickup();
+        for (auto& f : pick) f.reset();
+        pickIn = pickOut = 0.0f; pickGain = pickSm = 1.0f; pickCount = 0;
     }
 
     void setParams (const BowParams& p)
@@ -264,7 +270,7 @@ public:
         const int div = activeMode == 0 ? 1 : (activeMode == 1 ? 2 : 3);
         const double loopHz = std::min (hz * div, sr * 0.2);
 
-        if (++filterCount >= 32) { filterCount = 0; updateFilters (loopHz); }
+        if (++filterCount >= 32) { filterCount = 0; updateFilters (loopHz); updatePickup(); }
 
         // ---------------- corde virtuelle ----------------
         const double period = sr / loopHz;
@@ -297,13 +303,16 @@ public:
         if (injectSamples > 0) --injectSamples;
 
         // l'ampli de l'archet sature : il réinjecte des harmoniques à chaque passage
-        const float sat = kTarget * fastTanh (s * 2.5f / kTarget) / 2.5f;
+        // voix NORMAL : saturation plus légère et un peu asymétrique ;
+        // voix harmoniques : saturation franche et symétrique (multiples impairs de l'harmonique accrochée : 3, 9, 15... ou 2, 6, 10...)
+        const float asym = activeMode == 0 ? kAsym : 0.0f, satMix = activeMode == 0 ? kSatNormal : kSat;
+        const float sat = kTarget * (fastTanh (s * 2.5f / kTarget + asym) - fastTanh (asym)) / 2.5f;
         // léger surcroît de gain sur le mode le plus grave de la boucle :
         // c'est lui qui "gagne" (fondamentale en Normal, harmonique visé en Harmonic)
         const float bp = bpB0 * s + bpZ1;
         bpZ1 = bpZ2 - bpA1 * bp;            // forme transposée directe II (b1 = 0, b2 = -b0)
         bpZ2 = -bpB0 * s - bpA2 * bp;
-        float w = g * ((1.0f - kSat) * s + kSat * sat + kFund * bp) + inj;
+        float w = g * ((1.0f - satMix) * s + satMix * sat + kFund * bp) + inj;
         w = kClip * fastTanh (w / kClip);
         str[(size_t) wIdx] = w;
         wIdx = (wIdx + 1) & mask;
@@ -408,7 +417,14 @@ public:
             m = fbMix * fbMix * (3.0f - 2.0f * fbMix) * swGain * (0.55f + 0.45f * grip);   // montée en S
         }
         const float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
-        const float y = mixed * swell * modeFade * wob * bowGain * 0.6f;
+        // micro de la guitare : bosse vers 2,3 kHz puis chute franche
+        float picked = pick[1].process (pick[0].process (mixed));
+        // une harmonique qui tombe pile sur la résonance ferait bondir le niveau d'une note à l'autre : compensé aux deux tiers, en douceur
+        pickIn += (mixed * mixed - pickIn) * pickK; pickOut += (picked * picked - pickOut) * pickK;
+        if (++pickCount >= 32) { pickCount = 0; pickGain = std::pow ((pickIn + 1.0e-9f) / (pickOut + 1.0e-9f), 0.33f); }
+        pickSm += (pickGain - pickSm) * pickK * 4.0f;
+        picked *= pickSm * kVoiceGain[activeMode];
+        const float y = picked * swell * modeFade * wob * bowGain * 0.6f;
         return 0.95f * fastTanh (y / 0.95f);                                   // garde-fou de niveau
     }
 
@@ -420,8 +436,19 @@ public:
     float getFeedbackAmount() const { return fbMix * swell * std::min (1.0f, bowGain); }
     int   getFeedbackHarmonic() const { return fbHarm; }
 
+#ifdef ARC_TUNE
+public:
+#else
 private:
+#endif
     static constexpr float kTarget = 0.25f, kClip = 1.0f, kSat = 0.45f, kFund = 0.05f;
+#ifndef ARC_TUNE
+    static constexpr float kSatNormal = 0.18f, kAsym = 0.50f, kVoiceGain[3] { 0.64f, 0.84f, 0.70f };
+    static constexpr double kPickHz = 2540.0, kPickQ = 5.0, kPick2Hz = 4000.0, kPick2Q = 3.0;
+#else
+    static inline float kSatNormal = 0.18f, kAsym = 0.50f, kVoiceGain[3] { 0.64f, 0.84f, 0.70f };
+    static inline double kPickHz = 2540.0, kPickQ = 5.0, kPick2Hz = 4000.0, kPick2Q = 3.0;
+#endif
 
     float coef (double sec) const { return (float) std::exp (-1.0 / (sec * sr)); }
     static float dbToLin (float db) { return std::pow (10.0f, db / 20.0f); }
@@ -482,6 +509,25 @@ private:
         bpA1 = (float) (-2.0 * std::cos (w) / a0);
         bpA2 = (float) ((1.0 - alpha) / a0);
     }
+
+    // résonance du micro : suit TONE (une octave et demie de course, valeur mesurée à 50 %)
+    void updatePickup()
+    {
+        const double k = std::pow (2.0, 1.5 * ((double) curTone - 0.5));
+        pick[0].set (sr, std::min (kPickHz * k, sr * 0.4), kPickQ); pick[1].set (sr, std::min (kPick2Hz * k, sr * 0.42), kPick2Q);
+    }
+
+    struct Resonant                                      // passe-bas résonant 12 dB/oct
+    {
+        double b0 = 1, b1 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+        void set (double fs, double f, double q)
+        {
+            const double w = 6.283185307 * f / fs, al = std::sin (w) / (2.0 * q), c = std::cos (w), a0 = 1.0 + al;
+            b0 = (1.0 - c) * 0.5 / a0; b1 = 2.0 * b0; a1 = -2.0 * c / a0; a2 = (1.0 - al) / a0;
+        }
+        float process (float x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b0 * x - a2 * y; return (float) y; }
+        void reset() { z1 = z2 = 0.0; }
+    };
 
     void onset()
     {
@@ -622,6 +668,9 @@ private:
     BowParams params;
     double sr = 48000.0;
     PitchTracker tracker;
+    Resonant pick[2];
+    float pickIn = 0.0f, pickOut = 0.0f, pickK = 0.0001f, pickGain = 1.0f, pickSm = 1.0f;
+    int pickCount = 0;
     GestureSmoother gDistance, gPosition, gTone, gBuzz;
     float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f, gainK = 0.001f;
 

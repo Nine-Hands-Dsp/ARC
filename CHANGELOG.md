@@ -1,5 +1,12 @@
 # ARC - historique des modifications
 
+## 3.5.0 (24 déc. 2026)
+- Timbre, positions normale et harmonique, mesurées harmonique par harmonique.
+- Nouvelle résonance de micro : bosse vers 2,3 kHz puis chute franche au-dessus de 4 kHz, comme une guitare enregistrée. Elle suit TONE.
+- Voix NORMAL : fondamentale plus nette, octave plus présente, 3e harmonique réduite.
+- Voix HARM et HARM+ : multiples impairs de l'harmonique accrochée bien plus présents entre 1,2 et 3 kHz ; HARM+ (octave + quinte) correspond à la position harmonique d'un vrai.
+- Niveau tenu d'une note à l'autre quand une harmonique tombe sur la résonance ; volume moyen inchangé.
+
 ## 3.4.3 (24 déc. 2026)
 - DISTANCE est maintenant un pur volume du son d'archet : le timbre, la saturation, l'attaque, le larsen et la hauteur ne changent plus avec la pédale. Avant, éloigner l'archet assombrissait le son et coupait le larsen, ce qui faisait basculer l'équilibre entre la note et son octave.
 - Montée inchangée, progressive du silence à l'effet complet (2.0 mm) ; le volume suit la pédale plus directement, aussi entre deux notes.
