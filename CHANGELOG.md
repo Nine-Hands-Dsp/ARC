@@ -1,5 +1,9 @@
 # ARC - historique des modifications
 
+## 3.4.3 (24 déc. 2026)
+- DISTANCE est maintenant un pur volume du son d'archet : le timbre, la saturation, l'attaque, le larsen et la hauteur ne changent plus avec la pédale. Avant, éloigner l'archet assombrissait le son et coupait le larsen, ce qui faisait basculer l'équilibre entre la note et son octave.
+- Montée inchangée, progressive du silence à l'effet complet (2.0 mm) ; le volume suit la pédale plus directement, aussi entre deux notes.
+
 ## 3.4.2 (24 déc. 2026)
 - Bends, vibrato des doigts et tige de vibrato suivis pendant toute la tenue de la note. Avant, dès que la vraie corde passait sous le seuil SENS, l'archet gardait une hauteur fixe et ignorait le geste.
 - Corde presque muette : écoute dédiée, limitée aux alentours de la note tenue et débarrassée des bruits graves ; le bruit de fond de la guitare est appris au repos, et la note tenue ne bouge plus quand il ne reste que lui.

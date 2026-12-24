@@ -7,8 +7,8 @@
 //      avec contrôle automatique de gain (sustain infini)
 //   3. mode Harmonic : la corde virtuelle vibre sur son 2e (ou 3e) harmonique
 //   4. position de l'archet sur la corde (filtre en peigne), buzz, "vie"
-//   5. distance archet / corde (pédale d'expression) : de l'archet hors de la corde (silence) à la hauteur normale
-//      de jeu (2 mm, effet complet), en montée progressive ; jamais plus près
+//   5. distance archet / corde (pédale d'expression) : pur volume du son d'archet, du silence à l'effet complet (2 mm),
+//      en montée progressive ; le timbre et la hauteur ne changent jamais
 //  Aucune dépendance JUCE : testable hors DAW.
 // =============================================================================
 #pragma once
@@ -87,7 +87,7 @@ public:
 
         fastA = coef (0.0005); fastR = coef (0.015);
         slowA = coef (0.040);  slowR = coef (0.400);
-        agcK  = 1.0f - coef (0.030);
+        agcK  = 1.0f - coef (0.030); gainK = 1.0f - coef (0.040);
         gestureUp = 1.0f - coef (0.025); gestureDown = 1.0f - coef (0.450);
         dcR   = (float) std::exp (-6.283185307 * 2.0 / sr);   // anti-DC à 2 Hz (peu de dispersion)
 
@@ -150,9 +150,9 @@ public:
 
         // ---------------- commandes continues (pédale d'expression, automation) ----------------
         curDistance = gDistance.next();
-        const float curPosition = gPosition.next(), baseTone = gTone.next();
-        const float under = std::clamp (1.0f - curDistance / kNormalDistance, 0.0f, 1.0f);                   // 0 = hauteur normale, 1 = loin
-        curTone = std::clamp (baseTone - 0.40f * under, 0.0f, 1.0f);
+        // DISTANCE est un pur volume en sortie d'archet : ni le timbre, ni l'attaque, ni le larsen, ni la hauteur n'en dépendent
+        bowGain += (distanceGain (curDistance) - bowGain) * gainK;
+        const float curPosition = gPosition.next(); curTone = gTone.next();
         const float curBuzz = gBuzz.next();
 
         // ---------------- suivi de hauteur ----------------
@@ -214,7 +214,7 @@ public:
         // enveloppe de sortie (montée façon archet / extinction)
         if (state == Bowing)
         {
-            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec * (1.0f + 1.2f * under)) * sr)));
+            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec) * sr)));
             swell = swellLin * swellLin;
         }
         else if (state == Releasing)
@@ -303,8 +303,7 @@ public:
         const float bp = bpB0 * s + bpZ1;
         bpZ1 = bpZ2 - bpA1 * bp;            // forme transposée directe II (b1 = 0, b2 = -b0)
         bpZ2 = -bpB0 * s - bpA2 * bp;
-        const float drive = kSat - 0.25f * under;       // plus loin : l'ampli de l'archet pousse moins fort
-        float w = g * ((1.0f - drive) * s + drive * sat + kFund * bp) + inj;
+        float w = g * ((1.0f - kSat) * s + kSat * sat + kFund * bp) + inj;
         w = kClip * fastTanh (w / kClip);
         str[(size_t) wIdx] = w;
         wIdx = (wIdx + 1) & mask;
@@ -330,7 +329,7 @@ public:
                 // une note attaquée fort accroche plus vite qu'une note jouée doucement
                 const double atk = (double) attackStrength;
                 const double bloom = (2.6 - 1.8 * (double) params.feedback) * (1.45 - 0.9 * atk);   // délai avant que ça "prenne"
-                const float target = (double) fbTime > bloom * sr ? params.feedback * std::min (1.0f, 1.6f * (1.0f - under)) : 0.0f;
+                const float target = (double) fbTime > bloom * sr ? params.feedback : 0.0f;
                 const double t = target > fbMix ? (1.6 - 0.8 * (double) params.feedback) * (1.4 - 0.8 * atk) : 0.06;
                 fbMix += (target - fbMix) * (float) (1.0 - std::exp (-1.0 / (t * sr)));
             }
@@ -409,10 +408,6 @@ public:
             m = fbMix * fbMix * (3.0f - 2.0f * fbMix) * swGain * (0.55f + 0.45f * grip);   // montée en S
         }
         const float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
-        // la corde a une inertie : elle se charge en douceur quand l'archet approche, elle s'éteint un peu plus lentement quand il s'éloigne
-        const float gainGoal = distanceGain (curDistance);
-        bowGain += (gainGoal - bowGain) * (float) (1.0 / ((gainGoal > bowGain ? 0.110 : 0.130) * sr));
-
         const float y = mixed * swell * modeFade * wob * bowGain * 0.6f;
         return 0.95f * fastTanh (y / 0.95f);                                   // garde-fou de niveau
     }
@@ -628,7 +623,7 @@ private:
     double sr = 48000.0;
     PitchTracker tracker;
     GestureSmoother gDistance, gPosition, gTone, gBuzz;
-    float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f;
+    float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f, gainK = 0.001f;
 
     std::vector<float> str, hist;
     int mask = 0, wIdx = 0, hIdx = 0;
