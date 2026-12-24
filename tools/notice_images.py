@@ -25,7 +25,7 @@ refl[..., 3] *= (np.clip(1 - np.arange(ch) / (ch * 0.22), 0, 1) ** 1.6 * 0.22)[:
 cv.alpha_composite(Image.fromarray(refl.astype(np.uint8), 'RGBA'), (pad, pad + ch + 6)); cv.alpha_composite(cut, (pad, pad))
 cv.crop((0, 0, cv.width, pad + int(ch * 1.20))).convert('RGB').save(os.path.join(OUT, 'cover_cutout.png'))
 # distance de l'archet : trois etats cote a cote
-ds = [cap(n).crop((406, 955, 1590, 1145)) for n in ('arc_dist_loin', 'arc_dist_normal', 'arc_dist_contact')]
+ds = [cap(n).crop((406, 955, 1590, 1145)) for n in ('arc_dist_loin', 'arc_dist_milieu', 'arc_dist_normal')]
 w3 = Image.new('RGB', (1184 * 3 + 80, 190), 'white')
 for i, q in enumerate(ds): w3.paste(q.convert('RGB'), (i * 1224, 0))
 w3.resize((1816, round(190 * 1816 / w3.width)), Image.LANCZOS).save(os.path.join(OUT, 'distance.png'))

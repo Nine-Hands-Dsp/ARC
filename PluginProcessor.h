@@ -92,7 +92,7 @@ public:
     std::atomic<float> pedalMin { 1.0f }, pedalMax { 0.0f };
     void resetPedalRange() { pedalMin = 1.0f; pedalMax = 0.0f; }
     juce::String pedalRangeText() const;
-    std::atomic<float> uiDistance { 0.7f };     // distance lissée, telle que jouée (0 = loin .. 1 = contact)
+    std::atomic<float> uiDistance { 0.7f };     // distance lissée, telle que jouée (0 = loin .. 0,7 = hauteur normale)
     bool isProcessingRecently() const { return juce::Time::getMillisecondCounter() - lastBlockMs.load() < 300u; }
     std::atomic<juce::uint32> lastBlockMs { 0 };
     std::atomic<int>   presetSerial { 0 };      // augmente à chaque preset chargé : la fenêtre n'affiche pas ses réglages un par un

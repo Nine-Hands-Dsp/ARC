@@ -1,5 +1,10 @@
 # ARC - historique des modifications
 
+## 3.4.1 (24 déc. 2026)
+- DISTANCE : l'effet complet est à 2.0 mm (par défaut) et l'archet ne va plus jamais plus près. La zone entre 2.0 mm et le contact (son plus fort, saturé, corde qui frise) est retirée ; un projet enregistré dans cette zone revient à 2.0 mm.
+- DISTANCE : montée plus douce et plus progressive, du silence à l'effet complet, sur toute la course de la pédale. Le son apparaît très doucement et arrive à l'effet complet sans à-coup ; mouvement plus souple même si la pédale est bougée vite.
+- Presets d'usine : LIFE (vibrato automatique) nettement réduit. Classic Bow 30 → 8 %, Violin Swell 55 → 20 %, Ethereal Flute 40 → 12 %, Octave Choir 50 → 15 %, Fifth Shimmer 35 → 10 %, Buzz Drone 20 → 5 %, Slide Lead 40 → 10 %, Larsen 45 → 12 %. La valeur par défaut de LIFE passe à 8 %.
+
 ## 3.4.0 (24 déc. 2026)
 - Nouveau réglage DISTANCE (réglage bleu du potard TONE), à piloter avec une pédale d'expression : approcher ou éloigner l'archet de la corde. Éloigné : plus doux, plus rond, jusqu'au silence. Près : plus fort, plus brillant, départ plus rapide, puis la corde frise au contact. À 2.0 mm (par défaut), le son est celui des versions précédentes.
 - Pédale d'expression : MIDI Learn « Distance », course réelle de la pédale apprise automatiquement (butées exactes), mouvement lissé sans paliers, « Invert pedal direction » et « Reset pedal range » au clic droit. Changer de preset ne déplace pas la distance quand une pédale la pilote.

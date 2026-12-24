@@ -1,4 +1,4 @@
-ARC v3.4.0 - NINE HANDS | DSP - compilation en local
+ARC v3.4.1 - NINE HANDS | DSP - compilation en local
 ====================================================
 
 Contenu : toutes les sources du plugin (C++ JUCE), le CMakeLists.txt et les images / polices
