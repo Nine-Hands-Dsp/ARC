@@ -1,5 +1,5 @@
 # ARC (NINE HANDS | DSP) - notice PDF, en francais uniquement.
-# Usage : python3 tools/manual.py [fichier PDF de sortie]   (defaut : docs/ARC_Manual_EN-FR_v<VERSION>.pdf)
+# Usage : python3 tools/manual.py [fichier PDF de sortie]   (defaut : docs/ARC_Notice_FR_v<VERSION>.pdf)
 # Illustrations : tools/manual_assets/ (rendus reels du plugin et courbes mesurees sur le moteur, repris de la notice 2.6.0 ;
 # aucune ne montre le menu clic droit). Polices : assets/fonts (Poppins, DejaVu Sans pour les symboles).
 # Pas d'historique des versions dans la notice (demande de l'utilisateur).
@@ -29,7 +29,7 @@ from reportlab.lib.fonts import addMapping
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, "tools", "manual_assets")
 FONTS = os.path.join(ROOT, "assets", "fonts")
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "docs", NAME + "_Notice_v" + VERSION + ".pdf")
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "docs", NAME + "_Notice_FR_v" + VERSION + ".pdf")
 
 for n, f in (("Pop", "Poppins-Regular"), ("PopL", "Poppins-Light"), ("PopM", "Poppins-Medium"), ("PopB", "Poppins-Bold"),
              ("Dej", "DejaVuSans")):
@@ -84,10 +84,29 @@ def side(left, right, wl):
     return t
 
 W = A4[0] - 36 * mm
-def cover(t, cover_img, cover_w):
-    return [Spacer(1, 38 * mm), img(cover_img, cover_w), Spacer(1, 12 * mm),
-            P(" ".join(TITLE), "cover"), Spacer(1, 3 * mm), P(t["ver"], "coverver"),
-            Spacer(1, 16 * mm), img("logo_white.png", 46 * mm), NextPageTemplate("p"), PageBreak()]
+def cover(t, cover_img, cover_w): return [Spacer(1, 1), NextPageTemplate("p"), PageBreak()]      # tout est dessine par cover_bg
+
+# ---- Couverture « minimale » (gabarit fixe commun a toutes les notices), mesures depuis le haut de la page A4 ----
+pdfmetrics.registerFont(TTFont("Title", os.path.join(FONTS, "BarlowCondensed-ExtraBold.ttf")))
+PEDAL_H, PEDAL_MAXW, PEDAL_TOP = 82 * mm, 115 * mm, 84 * mm
+def cover_page(c):
+    c.saveState(); c.setFillColor(colors.black); c.rect(0, 0, A4[0], A4[1], stroke=0, fill=1)
+    c.setFillColor(ACC); c.rect(0, 0, A4[0], 3 * mm, stroke=0, fill=1)
+    def line(text, top, font, size, cs, col):
+        w = pdfmetrics.stringWidth(text, font, size) + cs * (len(text) - 1)
+        x = c.beginText((A4[0] - w) / 2, A4[1] - top - size * 0.8); x.setFont(font, size); x.setCharSpace(cs); x.setFillColor(col)
+        x.textOut(text); c.drawText(x)
+    line("FRANÇAIS", 18 * mm, "PopM", 8.5, 0, colors.HexColor("#FFB06A"))
+    path = os.path.join(ASSETS, "cover_cutout.png"); iw, ih = Image.open(path).size       # pedale au centre d'une image 1,32 x plus large
+    pw, ph, pad = iw / 1.32, (iw / 1.32) * 1800 / 2350, (iw / 1.32) * 0.16
+    k = min(PEDAL_H / ph, PEDAL_MAXW / pw)
+    y0 = A4[1] - (PEDAL_TOP + (PEDAL_H - ph * k) / 2) + pad * k
+    c.drawImage(path, (A4[0] - iw * k) / 2, y0 - ih * k, iw * k, ih * k)
+    line(TITLE, 194 * mm - 0.6, "Title", 30, 15, colors.white)
+    line("Archet électronique", 208 * mm, "Pop", 10, 1.5, colors.HexColor("#BDC4B8"))
+    lp = os.path.join(ASSETS, "logo_white.png"); lw, lh = Image.open(lp).size
+    c.drawImage(lp, (A4[0] - 38 * mm) / 2, 22 * mm, 38 * mm, 38 * mm * lh / lw, mask="auto")
+    c.restoreState()
 
 def build(sections, title):
     doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=17 * mm, bottomMargin=18 * mm,
@@ -100,9 +119,7 @@ def build(sections, title):
         c.drawString(18 * mm, 10 * mm, FOOTER[lang["v"]])
         c.drawRightString(A4[0] - 18 * mm, 10 * mm, str(d.page))
         c.restoreState()
-    def cover_bg(c, d):
-        c.saveState(); c.setFillColor(colors.black); c.rect(0, 0, A4[0], A4[1], stroke=0, fill=1)
-        c.setFillColor(ACC); c.rect(0, A4[1] - 2.2 * mm, A4[0], 2.2 * mm, stroke=0, fill=1); c.restoreState()
+    def cover_bg(c, d): cover_page(c)
     class SetLang(Spacer):
         def __init__(self, l): Spacer.__init__(self, 0, 0); self.l = l
         def draw(self): lang["v"] = self.l
@@ -132,7 +149,7 @@ T = {
  in_t="1. Présentation",
  intro=["<b>ARC</b> transforme votre guitare en instrument à archet., l'archet électronique que l'on tient à la main, il en recrée le son : des notes qui montent sans attaque de médiator, qui tiennent aussi longtemps que vous le voulez, et qui peuvent s'épanouir en harmoniques ou en un larsen maîtrisé, enregistrable sans risque.",
         "Un archet électronique est un petit appareil tenu au-dessus de la corde : une bobine capte la corde, un ampli renforce le signal et une seconde bobine repousse la corde par un champ magnétique, si bien que la corde vibre indéfiniment. ARC fait la même chose sur une <b>corde virtuelle</b> : il détecte la note jouée, accorde une corde modélisée sur cette note, l'excite avec votre vraie corde, puis l'entretient avec la même boucle « capteur &gt; ampli &gt; excitateur », avec un contrôle automatique de gain qui l'empêche de s'emballer.",
-        "<b>Trajet du signal.</b> Entrée guitare (mono ou stéréo) &gt; suivi (hauteur par YIN, attaques et étouffements) &gt; corde virtuelle (guide d'onde accordé, sustain infini) &gt; VOICE et POSITION (harmoniques, placement de l'archet, larsen) &gt; SPACE (réverbération du son d'archet) &gt; mélange DRY et BOW LEVEL &gt; OUTPUT.",
+        "<b>Trajet du signal.</b> Entrée guitare (mono ou stéréo) &gt; suivi (hauteur, coups de médiator et étouffements) &gt; corde virtuelle (guide d'onde accordé, sustain infini) &gt; VOICE et POSITION (harmoniques, placement de l'archet, larsen) &gt; SPACE (réverbération du son d'archet) &gt; mélange DRY et BOW LEVEL &gt; OUTPUT.",
         "ARC est <b>monophonique</b>, comme un vrai archet électronique : jouez une note à la fois et il vous suit. Repincer la même note garde le son d'archet continu (la corde virtuelle est resynchronisée en douceur, plus de « poc » ni de décrochage) ; une nouvelle note change de hauteur sans aucun silence."],
  pluck_cap="Une note pincée s'éteint ; à travers ARC, elle monte, tient, suit le hammer-on et s'arrête quand on étouffe la corde (mesuré sur le moteur d'ARC).",
  qs_t="Prise en main rapide",
@@ -141,19 +158,19 @@ T = {
      "Pour arrêter la note, étouffez la corde avec la paume, ou appuyez sur le footswitch BOW pour mettre ARC en bypass.",
      "Appuyez sur <b>MODE</b> : la LED devient bleue et les potards règlent les réglages bleus. Appuyez de nouveau pour revenir à l'orange."],
  ins_t="2. Installation",
- ins=[("Windows", "Copiez <b>Arc.vst3</b> (artefact <b>Arc-Windows-VST3</b>) dans <b>C:\\Program Files\\Common Files\\VST3\\</b>, puis relancez le scan des plugins du DAW."),
-      ("macOS", "Depuis l'artefact <b>Arc-macOS-VST3-AU</b> (binaire universel, Apple Silicon et Intel), copiez <b>Arc.vst3</b> dans <b>~/Library/Audio/Plug-Ins/VST3/</b> et <b>Arc.component</b> (Audio Unit) dans <b>~/Library/Audio/Plug-Ins/Components/</b>. Le plugin n'est pas notarié : si macOS le bloque, lancez dans le Terminal <b>xattr -cr</b> suivi du chemin du plugin."),
-      ("Reaper", "Options &gt; Preferences &gt; Plug-ins &gt; VST &gt; <b>Re-scan</b>. ARC apparaît sous le nom <b>Arc</b>, fabricant <b>NINE HANDS | DSP</b>. Pour le piloter depuis un pédalier MIDI, armez la piste avec votre entrée MIDI (ou utilisez un envoi MIDI) afin que le plugin reçoive le MIDI.")],
+ ins=[("Windows", "Copiez <b>Arc.vst3</b> (archive <b>Arc-VST3-Windows.zip</b>) dans <b>C:\\Program Files\\Common Files\\VST3\\</b>, puis relancez le scan des plugins du DAW."),
+      ("macOS", "Depuis l'archive <b>Arc-VST3-macOS.zip</b> (binaire universel, Apple Silicon et Intel), copiez <b>Arc.vst3</b> dans <b>~/Library/Audio/Plug-Ins/VST3/</b> et <b>Arc.component</b> (Audio Unit) dans <b>~/Library/Audio/Plug-Ins/Components/</b>. Le plugin n'est pas notarié : si macOS le bloque, lancez dans le Terminal <b>xattr -cr</b> suivi du chemin du plugin."),
+      ("Reaper", "Options &gt; Preferences &gt; Plug-ins &gt; VST &gt; <b>Re-scan</b>. ARC apparaît sous le nom <b>Arc</b>, fabricant <b>Nine Hands DSP</b>. Pour le piloter depuis un pédalier MIDI, armez la piste avec votre entrée MIDI (ou utilisez un envoi MIDI) afin que le plugin reçoive le MIDI.")],
  ov_t="3. Vue d'ensemble de l'interface",
  ov=[["#", "Commande", "#", "Commande"], ["1", "ATTACK / RELEASE", "8", "Bouton MODE et sa LED"], ["2", "SUSTAIN / SENS", "9", "Sélecteur VOICE (NORMAL, HARM, HARM+)"],
-     ["3", "POSITION / BUZZ", "10", "Écran du haut : presets et ligne d'état"], ["4", "TONE", "11", "Écran de corde"], ["5", "LIFE / GLIDE", "12", "Presets 1 à 8"],
+     ["3", "POSITION / BUZZ", "10", "Écran du haut : presets et ligne d'état"], ["4", "TONE / DISTANCE", "11", "Écran de corde"], ["5", "LIFE / GLIDE", "12", "Presets 1 à 8"],
      ["6", "BOW LEVEL / DRY", "13", "Footswitch BOW (effet / bypass)"], ["7", "SPACE / OUTPUT", "14", "Footswitch HOLD"]],
  ov_note="Tirez un potard pour le régler, double-cliquez pour remettre le réglage actif à sa valeur par défaut. <b>Clic droit sur une commande</b> : son menu MIDI Learn (section 6) ; clic droit ailleurs : <b>Plugin size</b>, <b>Glow</b> et menu <b>MIDI</b>. Les menus s'ouvrent là où vous cliquez. Les jacks des tranches (OUT L / OUT R à gauche, IN L / IN R à droite) sont décoratifs : l'audio et le MIDI passent par le DAW.",
  c_t="4. Les commandes une par une",
  mode_t="Le bouton MODE et les potards doubles",
- mode=["ARC a 7 potards mais 13 réglages. Sous chaque potard, deux réglages sont écrits : le réglage <b>orange</b> en haut, le réglage <b>bleu</b> en dessous. Le bouton MODE choisit lequel des deux les potards pilotent.",
+ mode=["ARC a 7 potards et 14 réglages. Sous chaque potard, deux réglages sont écrits : le réglage <b>orange</b> en haut, le réglage <b>bleu</b> en dessous. Le bouton MODE choisit lequel des deux les potards pilotent.",
        "LED MODE orange : les potards règlent les réglages orange, leurs arcs et la ligne d'état sont orange. LED MODE bleue : ils règlent les réglages bleus, arcs et ligne d'état passent au bleu.",
-       "Chaque réglage garde sa propre valeur : en changeant de mode, chaque potard se place sur la valeur de l'autre réglage, rien n'est écrasé. TONE est un potard simple à arc blanc : il règle le timbre dans les deux modes."],
+       "Chaque réglage garde sa propre valeur : en changeant de mode, chaque potard se place sur la valeur de l'autre réglage, rien n'est écrasé."],
  ko_cap="MODE orange : arcs orange, réglages orange.", kb_cap="MODE bleu : arcs bleus, réglages bleus.",
  set_t="Réglages",
  sets=[["Potard", "Réglage", "Plage", "Rôle", "Défaut"],
@@ -164,17 +181,25 @@ T = {
        ["3", "POSITION", "0–100 %", "Emplacement de l'archet : près du chevalet (0 %) brillant et nasal, au milieu de la corde (100 %) creux, façon clarinette.", "25 %"],
        ["3", "BUZZ", "0–100 %", "La corde frise contre l'archet, pour des sons granuleux.", "0 %"],
        ["4", "TONE", "0–100 %", "Brillance de la corde virtuelle ; elle suit la note, le timbre reste homogène sur tout le manche.", "50 %"],
+       ["4", "DISTANCE", "Hors de la corde – contact", "Hauteur de l'archet au-dessus de la corde. À gauche il s'éloigne : son plus doux, plus rond, jusqu'au silence. À droite il touche presque la corde : son plus fort, plus brillant, puis la corde frise. Voir ci-dessous.", "2.0 mm"],
        ["5", "LIFE", "0–100 %", "Léger vibrato (environ 5 Hz) et petites instabilités naturelles de hauteur et de niveau.", "30 %"],
        ["5", "GLIDE", "1–600 ms", "Portamento quand la note saute (hammer-on, pull-off, slide). Les bends et le vibrato des doigts ne sont jamais ralentis.", "40 ms"],
        ["6", "BOW LEVEL", "0–100 %", "Niveau du son d'archet.", "80 %"],
        ["6", "DRY", "0–100 %", "Niveau du son direct. À 0 %, son d'archet pur, sans attaque de médiator.", "0 %"],
        ["7", "SPACE", "0–100 %", "Réverbération appliquée au seul son d'archet.", "25 %"],
        ["7", "OUTPUT", "−24 à +12 dB", "Volume de sortie final.", "0 dB"]],
+ di_t="DISTANCE : approcher ou éloigner l'archet",
+ di=["Sur un vrai, la distance entre l'appareil et la corde dose l'énergie qu'elle reçoit. DISTANCE reproduit ce geste ; c'est le réglage à confier à une <b>pédale d'expression</b> (section 6).",
+     "<b>2.0 mm</b> (valeur par défaut) : la hauteur de jeu normale, le son habituel d'ARC.",
+     "<b>De 2 mm à 12 mm</b> : l'archet s'éloigne. Le niveau baisse, les aigus s'effacent, la note monte plus lentement ; à <b>Off the string</b> la corde n'est plus entraînée et le son s'éteint. ARC garde la note : rapprochez l'archet, elle revient.",
+     "<b>De 2 mm au contact</b> : le son gagne environ 7 dB et s'enrichit en harmoniques (son de cor, puis de guitare saturée), la note part plus vite ; tout près de <b>Contact</b>, la corde frise contre l'archet, comme avec BUZZ.",
+     "Le mouvement est lissé et la corde garde un peu d'inertie : aucun palier ni clic, même avec une pédale MIDI en 128 pas. L'écran de corde montre l'archet qui monte au-dessus de la corde ou s'y pose."],
  voice_t="VOICE",
  voice=["<b>NORMAL</b> : la corde est frottée sur sa fondamentale.", "<b>HARM</b> : la corde vibre sur son 2e harmonique, une octave au-dessus.",
         "<b>HARM+</b> : la corde vibre sur son 3e harmonique, une octave et une quinte au-dessus."],
  bend_t="Bends, vibrato, glide et réattaques",
- bend=["Les bends et le vibrato des doigts sont suivis en 15 ms environ, quel que soit GLIDE. Les sauts de note (hammer-on, pull-off, slide vers une autre frette) utilisent GLIDE. ARC fait la différence tout seul : une hauteur qui glisse en continu est un bend, une hauteur qui saute est une nouvelle note.",
+ bend=["Les bends et le vibrato des doigts sont suivis en continu, quel que soit GLIDE. Les sauts de note (hammer-on, pull-off, slide vers une autre frette) utilisent GLIDE. ARC fait la différence tout seul : une hauteur qui glisse en continu est un bend, une hauteur qui saute est une nouvelle note.",
+       "<b>Suivi sans sauts.</b> Tant que la note tenue sonne encore, une harmonique, une corde qui vibre par sympathie ou un bruit de main ne peut pas prendre sa place. Quand vous changez de note, l'ancienne corde qui résonne encore est retirée de l'analyse. Une nouvelle note doit être confirmée avant d'être jouée : environ 20 ms après l'attaque dans le médium et l'aigu, environ 45 ms sur les cordes les plus graves.",
        "Les bends sont suivis tant que la vraie corde s'entend au-dessus du seuil SENS. Si la corde s'est éteinte alors qu'ARC tient encore la note, bendez pendant que la corde sonne, ou baissez SENS.",
        "Repincer ne coupe plus la corde virtuelle : la même note reste continue (resynchronisation douce), une autre note change sans silence, sans double déclenchement après l'attaque. Un étouffement est confirmé sur 20 ms avant l'arrêt de la note, et le clic du médiator n'entre jamais dans la boucle de l'archet."],
  bend_cap="Même avec GLIDE à 250 ms, ARC suit de près un bend d'un ton et son relâchement (mesuré sur le moteur d'ARC).",
@@ -186,39 +211,44 @@ T = {
       ["HOLD", "Allumée quand HOLD est actif, par le footswitch ou par le MIDI."]],
  sl_t="Les deux écrans",
  sl=["L'<b>écran du haut</b> montre au repos la <b>barre de presets</b> : ◄ numéro et nom du preset ►. Les flèches passent au preset précédent ou suivant, un clic sur le nom ouvre la liste des presets.",
-     "Dès qu'un réglage bouge (souris, molette, automation, MIDI), la <b>ligne d'état</b> prend la place de la barre de presets : dernier réglage touché, sa valeur et son équivalent MIDI (0–127), par exemple <b>ATTACK 600 ms (MIDI 59)</b>, puis le dernier CC reçu (<b>CC20=59</b>) et <b>HOLD</b> quand HOLD est tenu par le MIDI. Sa couleur suit MODE. Elle reste 2,5 s après le dernier mouvement puis la barre de presets revient en fondu ; un clic la fait revenir tout de suite. Pendant un MIDI Learn, elle affiche les messages d'apprentissage.",
+     "Dès qu'un réglage bouge (souris, molette, automation, MIDI), la <b>ligne d'état</b> prend la place de la barre de presets : dernier réglage touché, sa valeur et son équivalent MIDI (0–127), par exemple <b>ATTACK 600 ms (MIDI 59)</b>, puis le dernier CC reçu (<b>CC20=59</b>) et <b>HOLD</b> quand HOLD est tenu par le MIDI. Sa couleur suit MODE. Elle reste 2,5 s après le dernier mouvement puis s'efface et la barre de presets revient ; un clic la fait revenir tout de suite. Pendant un MIDI Learn, elle affiche les messages d'apprentissage.",
      "L'<b>écran de corde</b> montre le <b>flux d'archet</b> : des particules de lumière partent du point de contact de l'archet (placé selon POSITION, couleur du MODE) et voyagent vers le sillet et le chevalet, où elles rebondissent. Leur densité suit le niveau, leur vitesse suit ATTACK, leur durée suit RELEASE, BUZZ les fait trembler, et elles se regroupent sur 1, 2 ou 3 ventres de vibration selon VOICE. La corde et les particules s'effacent en fondu aux deux bouts. À droite : note détectée, fréquence et état : IDLE, LISTENING, BOWING, RELEASE, BYPASS, ou FEEDBACK x5 quand le larsen a pris le dessus."],
  sl_cap="Écran du haut (ici la ligne d'état) et écran de corde : La2 détecté, archet en jeu.",
  mi_t="6. MIDI",
  mi="Toutes les commandes de la pédale se pilotent par des messages MIDI Control Change, sur n'importe quel canal. <b>Aucun CC n'est assigné par défaut</b> : chaque commande s'assigne avec le <b>MIDI Learn</b>. Les assignations sont <b>sauvegardées avec le projet</b>.",
  ml_t="MIDI Learn",
- ml=["<b>Clic droit sur une commande</b> : un potard (c'est le réglage visible, orange ou bleu, qui est appris), MODE, un bouton VOICE, une LED de preset, BOW ou HOLD. Le haut du menu affiche le nom de la commande et son assignation (<b>MIDI: CC n</b> ou <b>not assigned</b>), puis <b>MIDI Learn: &lt;Nom&gt;</b>.",
+ ml=["<b>Clic droit sur une commande</b> : un potard (c'est le réglage visible, orange ou bleu, qui est appris : passez MODE en bleu pour DISTANCE), MODE, un bouton VOICE, une LED de preset, BOW ou HOLD. Le haut du menu affiche le nom de la commande et son assignation (<b>MIDI: CC n</b> ou <b>not assigned</b>), puis <b>MIDI Learn: &lt;Nom&gt;</b>.",
      "Choisissez-le, puis bougez une pédale, un potard ou un footswitch de votre contrôleur. L'écran du haut affiche <b>MIDI LEARN · &lt;NOM&gt;</b>, puis <b>&lt;NOM&gt; = CC n</b> pendant deux secondes. Le CC d'apprentissage ne modifie pas le son.",
      "<b>Clear MIDI: &lt;Nom&gt;</b> efface l'assignation ; <b>Cancel MIDI learn</b> (ou choisir de nouveau le même Learn) arrête l'attente.",
-     "Clic droit sur une zone vide : le sous-menu <b>MIDI</b> liste <b>Learn</b> pour les 18 commandes avec leur CC, <b>Cancel MIDI learn</b>, <b>Clear all MIDI assignments</b>, et le comportement des footswitches : <b>MIDI footswitches latching (127 = on / 0 = off)</b> (par défaut) ou <b>MIDI footswitches momentary (toggle each press)</b>.",
+     "Clic droit sur une zone vide : le sous-menu <b>MIDI</b> liste <b>Learn</b> pour les 19 commandes avec leur CC, <b>Cancel MIDI learn</b>, <b>Clear all MIDI assignments</b>, et le comportement des footswitches : <b>MIDI footswitches latching (127 = on / 0 = off)</b> (par défaut) ou <b>MIDI footswitches momentary (toggle each press)</b>.",
      "Un CC ne pilote qu'une commande : apprendre un CC déjà utilisé le retire de l'autre commande. Les CC 120 à 127 ne sont jamais appris.",
      "Un projet enregistré avec une version précédente qui avait encore l'ancienne assignation d'usine (Hold sur le CC 64, rien d'autre) s'ouvre sans aucune assignation ; un projet où vous aviez changé une assignation garde ses assignations."],
  lc_t="Commandes apprenables",
  lc=[["Commande", "Type"],
-     ["Attack, Release, Sustain, Sensitivity, Position, Buzz, Tone, Life, Glide, Bow Level, Dry, Space, Output", "Continu (0–127 sur toute la plage)"],
+     ["Attack, Release, Sustain, Sensitivity, Position, Buzz, Tone, Life, Glide, Bow Level, Dry, Space, Output, Distance", "Continu (0–127 sur toute la plage)"],
      ["Mode button", "Bascule : ≥ 64 = réglages bleus, &lt; 64 = orange"], ["Voice", "Sélecteur 3 positions : 0–42 Normal, 43–85 Harm, 86–127 Harm+"],
      ["Preset", "Sélecteur 8 positions : 0–127 découpé en 8 zones égales (presets 1 à 8)"],
      ["Bow footswitch", "Footswitch : à accrochage (≥ 64 = actif, &lt; 64 = bypass) ou momentané (chaque appui bascule)"],
      ["Hold footswitch", "Footswitch : à accrochage (tenu tant que ≥ 64, comme une pédale de sustain) ou momentané (chaque appui bascule)"]],
+ pe_t="Pédale d'expression sur DISTANCE",
+ pe=["Clic droit sur la pédale &gt; <b>MIDI</b> &gt; <b>Learn: Distance</b>, puis bougez votre pédale d'expression. (Ou MODE en bleu, puis clic droit sur le potard DISTANCE.)",
+     "Balayez la pédale une fois en entier : ARC apprend sa course réelle (beaucoup de pédales envoient 2 à 116 au lieu de 0 à 127) et les deux butées deviennent exactes : contact d'un côté, archet hors de la corde de l'autre. <b>Reset pedal range</b> efface la course apprise.",
+     "Si la pédale agit à l'envers, décochez <b>Invert pedal direction</b> (coché par défaut, comme sur Wharry et Crycat). Ces deux choix sont au clic droit sur DISTANCE et dans le sous-menu MIDI.",
+     "Quand une pédale est apprise sur DISTANCE, changer de preset ne déplace pas l'archet : il reste où est votre pied."],
  mb=["Le HOLD MIDI s'ajoute au footswitch HOLD de l'écran. Effacer l'assignation de Hold relâche aussi un HOLD MIDI.",
      "ARC n'utilise pas le Program Change : choisissez les presets avec un CC appris, ou avec le menu de programmes du DAW (les 8 presets y sont listés avec leur nom).",
-     "Chaque réglage est aussi un paramètre distinct du DAW, automatisable, y compris ceux qui partagent un potard : les 13 réglages, Voice, Knob Mode (Orange / Cyan), Bow, Hold et le paramètre caché Feedback (voir le preset Larsen).",
-     "Les valeurs reçues en MIDI sont transmises à l'hôte par un timer, jamais depuis le thread audio (anti-gel)."],
+     "Chaque réglage est aussi un paramètre distinct du DAW, automatisable, y compris ceux qui partagent un potard : les 14 réglages, Voice, Knob Mode (Orange / Cyan), Bow, Hold et le paramètre caché Feedback (voir le preset Larsen).",
+     "Un CC agit tout de suite sur le son, y compris pendant un rendu hors ligne ; le potard et l'automation du DAW suivent juste après."],
  sc=[("status_cc.png", "Un réglage et le dernier CC reçu"), ("status_learn.png", "MIDI Learn en attente d'un CC"),
      ("status_assigned.png", "Assignation confirmée (2 s)"), ("status_hold.png", "HOLD tenu par le MIDI (ici une pédale de sustain apprise sur Hold)")],
  w_t="7. Fenêtre",
  w=["ARC s'ouvre à sa taille par défaut, <b>60 %</b> au départ, la même taille par défaut que Ring Think et les autres pédales NINE HANDS | DSP, et la fenêtre ne peut jamais être plus petite que 60 %, même si le DAW tente de la réduire.",
     "Clic droit &gt; <b>Glow</b> : intensité du halo des LED, des arcs des potards et des anneaux des footswitches, à 25, 50, 75 ou 100 %. Ce réglage est commun à toutes les fenêtres d'ARC et enregistré sur l'ordinateur.",
-    "Clic droit sur la pédale &gt; <b>Plugin size</b> : <b>60 %</b>, <b>75 %</b> ou <b>100 %</b> (la taille actuelle est cochée) ; <i>(default)</i> est indiqué à côté de la taille par défaut. Vous pouvez aussi tirer le bord de la fenêtre entre 60 % et 100 % ; la pédale garde ses proportions.",
-    "<b>Plugin size &gt; Default size (new windows)</b> choisit la taille d'ouverture de toutes les nouvelles fenêtres d'ARC. Ce réglage est commun à toutes les instances et enregistré sur l'ordinateur (<i>settings.xml</i> dans le dossier NINE HANDS | DSP\\Arc des données utilisateur : %APPDATA% sous Windows, ~/Library sous macOS) ; la fenêtre ouverte prend aussi cette taille tout de suite.",
-    "Une taille choisie pour une instance (par le menu ou en tirant le bord) est mémorisée avec son projet et reste prioritaire pour cette instance à la réouverture du projet. Une instance dont la taille n'a jamais été changée n'est liée à aucune taille : elle s'ouvre toujours à la taille par défaut du moment."],
+    "Clic droit sur la pédale &gt; <b>Plugin size</b> : <b>60 %</b>, <b>75 %</b> ou <b>100 %</b> (la taille actuelle est cochée) ; <i>(default)</i> est indiqué à côté de la taille par défaut. Vous pouvez aussi tirer le bord de la fenêtre entre 60 % et 150 % ; la pédale garde ses proportions.",
+    "<b>Plugin size &gt; Default size (new windows)</b> choisit la taille d'ouverture de toutes les nouvelles fenêtres d'ARC. Ce réglage est commun à toutes les instances et enregistré sur l'ordinateur (<i>settings.xml</i> dans le dossier Nine Hands DSP\\Arc des données utilisateur : %APPDATA% sous Windows, ~/Library sous macOS) ; la fenêtre ouverte prend aussi cette taille tout de suite.",
+    "Une taille choisie au menu pour une seule fenêtre reste valable jusqu'à la fermeture de REAPER. À l'ouverture d'un projet, la fenêtre reprend la taille par défaut choisie."],
  pr_t="8. Presets",
- pr="Cliquez sur une LED de preset (ou son numéro) pour le charger. Le DAW voit aussi les 8 presets comme des programmes, avec leur nom. Pour garder vos réglages, enregistrez l'état du plugin dans le DAW. Tous les presets utilisent SUSTAIN Infinite, SENS −45 dB et OUTPUT 0 dB.",
+ pr="Cliquez sur une LED de preset (ou son numéro) pour le charger. Le DAW voit aussi les 8 presets comme des programmes, avec leur nom. Pour garder vos réglages, enregistrez l'état du plugin dans le DAW. Tous les presets utilisent SUSTAIN Infinite, SENS −45 dB, OUTPUT 0 dB et DISTANCE 2.0 mm (sauf si une pédale pilote DISTANCE).",
  pl=[["N°", "Preset", "Caractère"], ["1", "Classic Bow", "Le son d'archet de référence : montée moyenne, sustain infini, un peu d'espace."],
      ["2", "Violin Swell", "Montée lente près du chevalet, vibrato vivant : des lignes lyriques, façon violon."],
      ["3", "Ethereal Flute", "Voix HARM, position creuse au milieu de la corde, timbre sombre et beaucoup d'espace."],
@@ -247,25 +277,26 @@ T = {
  tp_t="9. Conseils d'utilisation",
  tp=["Dans Reaper, placez ARC <b>en premier</b> dans la chaîne d'effets, avant votre simulateur d'ampli et tout drive, modulation ou delay : le suivi de note a besoin d'un signal de guitare direct et propre. Distorsion et delay sonnent très bien <b>après</b> ARC.",
      "Micro manche, son clair, volume de la guitare ouvert, une note à la fois : le suivi le plus fiable.",
-     "Les accordages graves sont suivis jusqu'au Sol#1 (52 Hz) : baryton, <b>7 cordes</b> et accordages drop. Sur une corde grave de si ou de la, gardez POSITION vers 25–40 % et TONE un peu plus haut pour la définition ; HARM donne une octave façon violoncelle au-dessus de la corde grave.",
+     "Les accordages graves sont suivis jusqu'au Do#1 (35 Hz) : baryton, <b>7 et 8 cordes</b> et accordages drop. Sur une corde grave de si ou de la, gardez POSITION vers 25–40 % et TONE un peu plus haut pour la définition ; HARM donne une octave façon violoncelle au-dessus de la corde grave.",
      "Construisez des accords note par note avec HOLD, puis superposez-les avec SPACE. Glissez lentement sur une corde avec un long GLIDE pour des phrases façon violoncelle.",
-     "Affectez BOW et HOLD à un pédalier MIDI par MIDI Learn, et une pédale d'expression à BOW LEVEL ou SPACE pour des swells.",
+     "Affectez BOW et HOLD à un pédalier MIDI par MIDI Learn, et une pédale d'expression à <b>DISTANCE</b> pour des swells : partez archet éloigné, jouez la note, puis approchez.",
      "Enregistrez le preset Larsen à faible volume et glissez-le sous une partie saturée."],
  ts_t="Dépannage",
  ts=[["Problème", "Solution"],
      ["Pas de son d'archet", "LED BOW allumée et BOW LEVEL monté ? Jouez une note nette ; l'état doit passer de LISTENING à BOWING."],
      ["Les notes douces ne sont pas détectées", "Baissez SENS (réglage bleu du potard 2)."], ["Des notes partent toutes seules", "Montez SENS, ou étouffez les cordes que vous ne jouez pas."],
+     ["Le son est très faible ou absent alors que l'écran suit la note", "DISTANCE est peut-être sur Off the string (pédale d'expression relevée, ou sens à inverser)."],
      ["Notes fausses ou qui sautent", "Une note à la fois, micro manche, son clair, ARC en premier dans la chaîne."],
      ["La note ne s'arrête jamais", "SUSTAIN sur Infinite : étouffez la corde, appuyez sur BOW, ou coupez HOLD (vérifiez une commande MIDI apprise sur Hold, comme une pédale de sustain)."],
      ["Les potards ne règlent pas ce que j'attends", "Regardez la LED MODE : orange pour les réglages orange, bleue pour les réglages bleus."],
      ["Ma pédale MIDI ne fait rien", "Aucun CC n'est assigné par défaut : apprenez-le (clic droit sur la commande &gt; MIDI Learn). Vérifiez que le DAW envoie le MIDI au plugin et regardez la ligne d'état (dernier CC reçu)."],
      ["Un footswitch MIDI demande deux appuis", "Choisissez « MIDI footswitches momentary (toggle each press) » dans le sous-menu MIDI."]],
  sp_t="10. Caractéristiques techniques",
- sp=[["Formats", "VST3 (Windows 64 bits, macOS), AU (macOS), universel Apple Silicon + Intel ; listé « Arc », fabricant « NINE HANDS | DSP »"],
+ sp=[["Formats", "VST3 (Windows 64 bits, macOS), AU (macOS), universel Apple Silicon + Intel ; listé « Arc », fabricant « Nine Hands DSP »"],
      ["Canaux", "Entrée mono ou stéréo, sortie mono ou stéréo ; entrée MIDI"], ["Fréquences", "44,1 à 192 kHz"], ["Latence", "0 échantillon"],
-     ["Suivi de note", "Monophonique, d'environ 48 Hz (Sol#1) à 1,4 kHz"], ["Processeur", "Environ 3 % d'un cœur pour le moteur d'archet (mesuré hors DAW)"],
-     ["Paramètres", "18, tous automatisables (13 réglages, Voice, Knob Mode, Bow, Hold, Feedback)"],
-     ["MIDI", "MIDI Learn sur 18 commandes (CC), aucun CC assigné par défaut, footswitches à accrochage ou momentanés, assignations sauvegardées avec le projet"],
+     ["Suivi de note", "Monophonique, d'environ 35 Hz (Do#1) à 1,4 kHz"], ["Processeur", "Environ 1 % d'un cœur pour le moteur d'archet (mesuré hors DAW)"],
+     ["Paramètres", "19, tous automatisables (14 réglages, Voice, Knob Mode, Bow, Hold, Feedback)"],
+     ["MIDI", "MIDI Learn sur 19 commandes (CC), aucun CC assigné par défaut, footswitches à accrochage ou momentanés, assignations sauvegardées avec le projet"],
      ["Presets", "8 presets d'usine"],
      ["Fenêtre", "Format double, Plugin size 60 % / 75 % / 100 %, taille par défaut des nouvelles fenêtres au choix (60 % au départ), jamais plus petite que 60 % ; proportions conservées"],
      ["Stabilité", "Anti-gel v2 sous Windows : rendu logiciel, caches refaits par le timer, chien de garde du redessin, aucun appel à l'hôte depuis le thread audio"],
@@ -284,13 +315,15 @@ def section(lang):
     f += [P(t["c_t"], "h1"), P(t["mode_t"], "h2")] + [P(x) for x in t["mode"]]
     f += [img("knobs_orange.png", W * 0.72), P(t["ko_cap"], "small"), img("knobs_blue.png", W * 0.72), P(t["kb_cap"], "small")]
     f += [P(t["set_t"], "h2"), table(t["sets"], [12 * mm, 20 * mm, 22 * mm, W - 72 * mm, 18 * mm])]
-    f += [KeepTogether([P(t["voice_t"], "h2")] + bullets(t["voice"]) + [img("voice_diagram.png", W * 0.62), img("voice_selector.png", W * 0.50)])]
-    f += [P(t["bend_t"], "h2")] + bullets(t["bend"]) + [KeepTogether([img("chart_bend.png", W * 0.66), P(t["bend_cap"], "small")]), PageBreak()]
+    f += [KeepTogether([P(t["di_t"], "h2")] + bullets(t["di"]) + [Spacer(1, 1 * mm), img("distance.png", W * 0.80), P("De gauche à droite : archet éloigné, hauteur normale, contact.", "small")])]
+    f += [KeepTogether([P(t["voice_t"], "h2")] + bullets(t["voice"]) + [img("voice_diagram.png", W * 0.42), img("voice_selector.png", W * 0.40)])]
+    f += [P(t["bend_t"], "h2")] + bullets(t["bend"]) + [KeepTogether([img("chart_bend.png", W * 0.46), P(t["bend_cap"], "small")]), PageBreak()]
     f += [P(t["fs_t"], "h1"), img("footswitches.png", W * 0.70), Spacer(1, 2 * mm)] + bullets(t["fs"])
     f += [Spacer(1, 2 * mm), table(t["led"], [42 * mm, W - 42 * mm], first_bold=True)]
     f += [P(t["sl_t"], "h2")] + [P(x) for x in t["sl"]] + [KeepTogether([img("status_string.png", W * 0.62), P(t["sl_cap"], "small")]), PageBreak()]
     f += [P(t["mi_t"], "h1"), P(t["mi"]), P(t["ml_t"], "h2")] + bullets(t["ml"])
-    f += [KeepTogether([P(t["lc_t"], "h2"), table(t["lc"], [70 * mm, W - 70 * mm], first_bold=True)]), Spacer(1, 2 * mm)] + bullets(t["mb"])
+    f += [KeepTogether([P(t["lc_t"], "h2"), table(t["lc"], [70 * mm, W - 70 * mm], first_bold=True)]), Spacer(1, 2 * mm)]
+    f += [KeepTogether([P(t["pe_t"], "h2")] + bullets(t["pe"])), Spacer(1, 2 * mm)] + bullets(t["mb"])
     rows = [[img(p, 92 * mm), P(c, "cell")] for p, c in t["sc"]]
     sct = Table(rows, colWidths=[98 * mm, W - 98 * mm])
     sct.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (0, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))

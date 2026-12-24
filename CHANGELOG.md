@@ -1,5 +1,18 @@
 # ARC - historique des modifications
 
+## 3.4.0 (24 déc. 2026)
+- Nouveau réglage DISTANCE (réglage bleu du potard TONE), à piloter avec une pédale d'expression : approcher ou éloigner l'archet de la corde. Éloigné : plus doux, plus rond, jusqu'au silence. Près : plus fort, plus brillant, départ plus rapide, puis la corde frise au contact. À 2.0 mm (par défaut), le son est celui des versions précédentes.
+- Pédale d'expression : MIDI Learn « Distance », course réelle de la pédale apprise automatiquement (butées exactes), mouvement lissé sans paliers, « Invert pedal direction » et « Reset pedal range » au clic droit. Changer de preset ne déplace pas la distance quand une pédale la pilote.
+- Écran de corde : l'archet monte au-dessus de la corde quand il s'éloigne, se pose et s'illumine quand il s'approche.
+- Suivi de hauteur entièrement refait, sur la base de celui d'Omi : plus de sauts d'octave ou de note pendant une note tenue, ni quand l'ancienne corde résonne encore sous la nouvelle. Une harmonique, une corde qui vibre par sympathie ou un bruit de main ne prend plus la place de la note jouée.
+- Note trouvée environ deux fois plus vite dans le médium et l'aigu (environ 20 ms au lieu de 40).
+- Accordages graves : suivi jusqu'au Do#1 (35 Hz) au lieu de Sol#1 ; 7 et 8 cordes.
+- Quand la hauteur n'est pas sûre, ARC attend au lieu de jouer une fausse note.
+- MIDI : un CC agit tout de suite sur le son, aussi pendant un rendu hors ligne du DAW. POSITION, TONE et BUZZ sont lissés (plus de craquement en les bougeant).
+- Potards : plus de flou de mouvement ; repères et LED plus nets.
+- Ligne d'état : elle remplace le nom du preset sans superposer les deux textes ; un changement de preset affiche directement son nom.
+- Moteur environ quatre fois plus léger pour le processeur.
+
 ## 3.3.3 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

@@ -16,7 +16,7 @@ namespace
         {  137.18f, 150.0f, "attack",   "release", "ATTACK",    "RELEASE" },
         {  287.18f, 150.0f, "sustain",  "sens",    "SUSTAIN",   "SENS"    },
         {  437.18f, 150.0f, "position", "buzz",    "POSITION",  "BUZZ"    },
-        {  587.18f, 150.0f, "tone",     "",        "TONE",      ""        },
+        {  587.18f, 150.0f, "tone",     "distance", "TONE",     "DISTANCE" },
         {  737.18f, 150.0f, "life",     "glide",   "LIFE",      "GLIDE"   },
         {  887.18f, 150.0f, "wet",      "dry",     "BOW LEVEL", "DRY"     },
         { 1037.18f, 150.0f, "space",    "output",  "SPACE",     "OUTPUT"  },
@@ -39,7 +39,7 @@ namespace
     constexpr float arrowW = 30.0f;
 
     const char* watchIds[] = { "attack", "release", "sustain", "sens", "position", "buzz", "tone",
-                               "life", "glide", "wet", "dry", "space", "output", "mode", "layer", "bow", "hold", "feedback" };
+                               "life", "glide", "wet", "dry", "space", "output", "mode", "layer", "bow", "hold", "feedback", "distance" };
     constexpr int numWatch = (int) (sizeof (watchIds) / sizeof (watchIds[0]));
 
     constexpr float startA = -0.75f * MathConstants<float>::pi, endA = 0.75f * MathConstants<float>::pi;
@@ -64,12 +64,13 @@ InfiniteBowEditor::InfiniteBowEditor (InfiniteBowProcessor& p)
     poppinsBold = Typeface::createSystemTypefaceFor (BinaryData::PoppinsBold_ttf, BinaryData::PoppinsBold_ttfSize);
     menuLnf.f = { poppinsReg, poppinsMed, poppinsBold };
 
+    shownDistance = proc.uiDistance.load(); presetSerialSeen = proc.presetSerial.load();
     glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
     layerB = proc.apvts.getRawParameterValue ("layer")->load() > 0.5f;
     voice  = jlimit (0, 2, roundToInt (proc.apvts.getRawParameterValue ("mode")->load()));
     preset = proc.currentPreset.load();
     for (int i = 0; i < 7; ++i)
-        if (auto* prm = knobParam (i)) knobAngle[i] = knobDrawn[i] = startA + prm->getValue() * (endA - startA);
+        if (auto* prm = knobParam (i)) knobAngle[i] = startA + prm->getValue() * (endA - startA);
 
     lastCC = proc.uiMidiCC.load(); lastCCVal = proc.uiMidiVal.load();
     lastValues.assign ((size_t) numWatch, -1.0f);
@@ -105,7 +106,6 @@ void InfiniteBowEditor::flash (const String& text, double seconds)
 void InfiniteBowEditor::settleForCapture()
 {
     for (int i = 0; i < 40; ++i) timerCallback();
-    for (int i = 0; i < 7; ++i) blurSpan[i] = 0.0f;
     resizeSettle = 0; rebuildCache(); repaint();
 }
 
@@ -172,13 +172,28 @@ void InfiniteBowEditor::rebuildCache()
     if (! background.isValid() || getHeight() <= 0) return;
     float display = 1.0f;
     if (auto* d = Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds())) display = jmax (1.0f, (float) d->scale);
-    const float phys = forcedScale > 0.0f ? forcedScale : jlimit (0.05f, 4.0f, Component::getApproximateScaleFactorForComponent (this) * display);
+    const float phys = forcedScale > 0.0f ? forcedScale : physSeen > 0.0f ? jlimit (0.05f, 4.0f, physSeen)
+                     : jlimit (0.05f, 4.0f, Component::getApproximateScaleFactorForComponent (this) * display);
     const int tw = jmax (1, roundToInt ((float) getWidth() * phys)), th = jmax (1, roundToInt ((float) getHeight() * phys));
     if (bgCache.isValid() && bgCache.getWidth() == tw && bgCache.getHeight() == th) return;
     Image img = background;
     while (img.getWidth() > tw * 2) img = img.rescaled (img.getWidth() / 2, img.getHeight() / 2, Graphics::highResamplingQuality);
     bgCache = (img.getWidth() == tw && img.getHeight() == th) ? img : img.rescaled (tw, th, Graphics::highResamplingQuality);
     cachedFor = phys;
+    // petites images (repère des potards, LED) : réduites par moitiés à leur taille réelle, puis dessinées sans nouvelle réduction
+    auto fit = [&] (const Image& src, float units)
+    {
+        const int d = jmax (1, roundToInt (units * k() * phys));
+        Image m = src;
+        while (m.isValid() && m.getWidth() > d * 2) m = m.rescaled (m.getWidth() / 2, m.getHeight() / 2, Graphics::highResamplingQuality);
+        return m.isValid() && m.getWidth() > d ? m.rescaled (d, d, Graphics::highResamplingQuality) : m;
+    };
+    markerFit = fit (marker, knobR * 2.0f);
+    for (int i = 0; i < 2; ++i)
+    {
+        const float s = (i == 0 ? smallLedR : voiceLedR) * 3.0f;
+        ledOrangeFit[i] = fit (ledOrange[i], s); ledCyanFit[i] = fit (ledCyan[i], s);
+    }
     repaint();
 }
 
@@ -195,6 +210,7 @@ void InfiniteBowEditor::paint (Graphics& g)
 {
     lastPaintMs = Time::getMillisecondCounterHiRes();
     repaintAskedMs = 0.0;
+    physSeen = g.getInternalContext().getPhysicalPixelScaleFactor();     // lecture seule : c'est le timer qui refait les caches
     g.fillAll (Colour (0xff141518));
     if (bgCache.isValid()) g.drawImage (bgCache, getLocalBounds().toFloat());
     else if (background.isValid()) g.drawImage (background, getLocalBounds().toFloat());
@@ -224,7 +240,9 @@ void InfiniteBowEditor::drawLed (Graphics& g, Point<float> c, float r, Colour co
     }
     // lentille allumee : photo de la LED recoloree
     const bool big = r > 8.6f;
-    const Image& im = col == cyan ? ledCyan[big ? 1 : 0] : ledOrange[big ? 1 : 0];
+    const int sz = big ? 1 : 0;
+    const Image& fitted = col == cyan ? ledCyanFit[sz] : ledOrangeFit[sz];
+    const Image& im = fitted.isValid() ? fitted : (col == cyan ? ledCyan[sz] : ledOrange[sz]);
     const float s = r * 3.0f;
     g.setOpacity (jmin (1.0f, level));
     g.drawImage (im, Rectangle<float> (s, s).withCentre (c));
@@ -265,30 +283,14 @@ void InfiniteBowEditor::drawKnobs (Graphics& g)
             g.setColour (col.interpolatedWith (Colours::white, 0.55f));
             g.strokePath (v, rounded (1.0f));
         }
-        // repere photo : seul calque qui tourne (les reflets du chapeau restent fixes), flou de mouvement
-        if (marker.isValid())
+        // repere photo : seul calque qui tourne (les reflets du chapeau restent fixes), toujours net
+        const Image& mk = markerFit.isValid() ? markerFit : marker;
+        if (mk.isValid())
         {
-            const float d = knobR * 2.0f;
-            auto place = [&] (float ang)
-            {
-                return AffineTransform::translation (-marker.getWidth() * 0.5f, -marker.getHeight() * 0.5f)
-                         .scaled (d / (float) marker.getWidth()).rotated (ang).translated (kd.x, kd.y);
-            };
             g.setImageResamplingQuality (Graphics::highResamplingQuality);
-            g.setOpacity (1.0f);   // JUCE dessine les images avec l'opacité de la dernière couleur : on la remet à 100 % (repère à 47 % au minimum)
-            const float span = blurSpan[i];
-            if (span <= 0.0f) g.drawImageTransformed (marker, place (a));
-            else
-            {
-                const int n = jlimit (3, 14, (int) std::ceil (span / degreesToRadians (3.0f)) + 1);
-                for (int s = 0; s < n; ++s)
-                {
-                    const float t = (float) s / (float) (n - 1);
-                    g.setOpacity (jmin (1.0f, 1.8f / (float) n));
-                    g.drawImageTransformed (marker, place (a - blurDir[i] * span * t));
-                }
-                g.setOpacity (1.0f);
-            }
+            g.setOpacity (1.0f);   // JUCE dessine les images avec l'opacité de la dernière couleur
+            g.drawImageTransformed (mk, AffineTransform::translation (-mk.getWidth() * 0.5f, -mk.getHeight() * 0.5f)
+                                            .scaled (knobR * 2.0f / (float) mk.getWidth()).rotated (a).translated (kd.x, kd.y));
         }
     }
 }
@@ -370,17 +372,18 @@ juce::String InfiniteBowEditor::statusText() const
 
 void InfiniteBowEditor::drawTopScreen (Graphics& g)
 {
-    // ecran du haut : barre de presets au repos, ligne d'etat pendant les reglages (fondu croise)
+    // ecran du haut : barre de presets au repos ; la ligne d'etat la remplace tout de suite (jamais les deux textes a la fois)
     const auto r = screenTop.reduced (4.0f, 3.5f);
     const Font f (FontOptions (poppinsMed).withHeight (20.0f));
     g.setFont (f);
     if (statusAlpha > 0.0f)
     {
+        Graphics::ScopedSaveState ss (g);
         g.setColour ((layerB ? cyan : orange).withAlpha (statusAlpha));
         g.drawFittedText (statusText(), r.reduced (18.0f, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
+        return;
     }
-    const float a = 1.0f - statusAlpha;
-    if (a <= 0.0f) return;
+    const float a = 1.0f;
     auto arrow = [&] (Rectangle<float> ar, bool left, bool hot)
     {
         Path p; const auto c = ar.getCentre(); const float sz = 5.5f;
@@ -439,21 +442,35 @@ void InfiniteBowEditor::drawMainScreen (Graphics& g)
     const float posFrac = 0.04f + 0.46f * proc.apvts.getRawParameterValue ("position")->load();
     const float bx = bridgeX - posFrac * (bridgeX - nutX);
     const bool bowOn = proc.apvts.getRawParameterValue ("bow")->load() > 0.5f;
+    // distance : a la hauteur normale l'archet touche la corde a l'ecran ; quand il s'eloigne il monte et son champ palit,
+    // quand il s'approche encore il grossit et son halo s'intensifie
+    const float normal = wiga::BowEngine::kNormalDistance;
+    const float up = jlimit (0.0f, 1.0f, 1.0f - shownDistance / normal), near = jlimit (0.0f, 1.0f, (shownDistance - normal) / (1.0f - normal));
+    const float by = cy - 31.0f * up, field = (1.0f - up) * (1.0f - up);
+    if (bowOn && up > 0.01f)
+    {
+        ColourGradient fg (accC.withAlpha (0.10f + 0.45f * field), bx, by, accC.withAlpha (0.35f * field), bx, cy, false);
+        g.setGradientFill (fg);
+        Path cone; const float w0 = 1.2f, w1 = 1.5f + 7.0f * up;
+        cone.addQuadrilateral (bx - w0, by, bx + w0, by, bx + w1, cy, bx - w1, cy);
+        g.fillPath (cone);
+    }
     if (lvl > 0.02f && glow > 0.0f)
     {
-        ColourGradient hg (accC.withAlpha (0.35f * lvl * glow), bx, cy, accC.withAlpha (0.0f), bx + 40.0f, cy, true);
+        const float hr = 40.0f + 6.0f * near;
+        ColourGradient hg (accC.withAlpha (jmin (1.0f, (0.35f + 0.25f * near) * lvl * glow)), bx, cy, accC.withAlpha (0.0f), bx + hr, cy, true);
         g.setGradientFill (hg);
-        g.fillEllipse (bx - 40.0f, cy - 40.0f, 80.0f, 80.0f);
+        g.fillEllipse (bx - hr, cy - hr, hr * 2.0f, hr * 2.0f);
     }
     if (bowOn && glow > 0.0f)
     {
-        ColourGradient dg (accC.withAlpha (0.5f * glow), bx, cy, accC.withAlpha (0.0f), bx + 12.0f, cy, true);
+        ColourGradient dg (accC.withAlpha (0.5f * glow), bx, by, accC.withAlpha (0.0f), bx + 12.0f, by, true);
         g.setGradientFill (dg);
-        g.fillEllipse (bx - 12.0f, cy - 12.0f, 24.0f, 24.0f);
+        g.fillEllipse (bx - 12.0f, by - 12.0f, 24.0f, 24.0f);
     }
-    const float dr = bowOn ? 4.5f : 3.0f;
-    g.setColour (accC.withAlpha (bowOn ? 1.0f : 0.45f));
-    g.fillEllipse (bx - dr, cy - dr, dr * 2.0f, dr * 2.0f);
+    const float dr = (bowOn ? 4.5f : 3.0f) + 1.8f * near;
+    g.setColour (accC.withAlpha (bowOn ? 1.0f - 0.35f * up : 0.45f));
+    g.fillEllipse (bx - dr, by - dr, dr * 2.0f, dr * 2.0f);
     const bool bowing = proc.uiState.load() == 2;
 
     // separateur + note detectee
@@ -573,6 +590,15 @@ void InfiniteBowEditor::timerCallback()
         repaintAskedMs = 0.0; lastPeer = nullptr; useSoftwareRenderer(); repaint();
     }
 
+    // preset charge : ses valeurs sont reprises sans ligne d'etat, le nom du preset s'affiche tout de suite
+    if (const int serial = proc.presetSerial.load(); serial != presetSerialSeen)
+    {
+        presetSerialSeen = serial;
+        for (int i = 0; i < numWatch; ++i)
+            if (auto* prm = proc.apvts.getParameter (watchIds[i])) lastValues[(size_t) i] = prm->getValue();
+        if (learnLine.isEmpty()) { statusUntil = 0.0; statusAlpha = 0.0f; }
+    }
+
     // reglage qui vient de bouger (souris, automation, MIDI) -> ligne d'etat
     for (int i = 0; i < numWatch; ++i)
         if (auto* prm = proc.apvts.getParameter (watchIds[i]))
@@ -606,10 +632,7 @@ void InfiniteBowEditor::timerCallback()
     }
     else if (now >= learnLineUntil) learnLine.clear();
 
-    const float st = now < statusUntil ? 1.0f : 0.0f;
-    statusAlpha += (st - statusAlpha) * (st > statusAlpha ? 0.45f : 0.30f);
-    if (statusAlpha < 0.005f) statusAlpha = 0.0f;
-    if (statusAlpha > 0.995f) statusAlpha = 1.0f;
+    statusAlpha = now < statusUntil ? 1.0f : jmax (0.0f, statusAlpha - 0.125f);
 
     // etat des commandes
     const bool lb = proc.apvts.getRawParameterValue ("layer")->load() > 0.5f;
@@ -636,17 +659,12 @@ void InfiniteBowEditor::timerCallback()
     if (bowBefore != bowLvl)   askRepaint (Rectangle<float> (150.0f, 150.0f).withCentre (foot[0]));
     if (holdBefore != holdLvl) askRepaint (Rectangle<float> (150.0f, 150.0f).withCentre (foot[1]));
 
-    // potards : angle suivi sans retard, flou de mouvement (montee immediate, retombee x0,6)
+    // potards : angle suivi sans retard, sans flou
     for (int i = 0; i < 7; ++i)
         if (auto* prm = knobParam (i))
         {
             const float a = startA + prm->getValue() * (endA - startA);
-            const float v = a - knobAngle[i];
-            if (std::abs (v) > 1.0e-5f) blurDir[i] = v > 0.0f ? 1.0f : -1.0f;
-            const float spanBefore = blurSpan[i];
-            blurSpan[i] = jmax (jmin (std::abs (v), degreesToRadians (40.0f)), blurSpan[i] * 0.6f);
-            if (blurSpan[i] < 0.002f) blurSpan[i] = 0.0f;
-            if (std::abs (a - knobAngle[i]) > 1.0e-5f || spanBefore != blurSpan[i])
+            if (std::abs (a - knobAngle[i]) > 1.0e-5f)
             {
                 knobAngle[i] = a;
                 askRepaint (Rectangle<float> (arcR * 2.0f + 24.0f, arcR * 2.0f + 24.0f).withCentre ({ knobs[i].x, knobs[i].y }));
@@ -669,9 +687,10 @@ void InfiniteBowEditor::timerCallback()
     const String key = String (voice) + "|" + String (proc.uiState.load()) + "|" + (hz > 0.0f ? noteName (hz) + String (hz, 1) : String ("-"))
                      + "|" + String ((int) bowOn) + String (proc.uiFeedback.load() > 0.25f ? proc.uiFbHarm.load() : 0);
     const float pos = proc.apvts.getRawParameterValue ("position")->load();
-    if (shownLevel > 0.002f || ! parts.empty() || std::abs (dLevel - shownLevel) > 0.002f || std::abs (dPos - pos) > 0.002f || key != drawnDisplayKey)
+    shownDistance = proc.isProcessingRecently() ? proc.uiDistance.load() : proc.apvts.getRawParameterValue ("distance")->load();
+    if (std::abs (dDist - shownDistance) > 0.002f || shownLevel > 0.002f || ! parts.empty() || std::abs (dLevel - shownLevel) > 0.002f || std::abs (dPos - pos) > 0.002f || key != drawnDisplayKey)
     {
-        dLevel = shownLevel; dPos = pos; drawnDisplayKey = key;
+        dLevel = shownLevel; dPos = pos; dDist = shownDistance; drawnDisplayKey = key;
         askRepaint (screenMain);
     }
 }
@@ -820,6 +839,8 @@ void InfiniteBowEditor::handleMidiMenu (int r)
     }
     else if (r == 1200) proc.learnTarget.store (-1);
     else if (r == 1201) { proc.learnTarget.store (-1); proc.resetMidiMap(); }
+    else if (r == 1202) proc.pedalInvert.store (! proc.pedalInvert.load());
+    else if (r == 1203) proc.resetPedalRange();
     else if (r == 1210) proc.midiFsToggle.store (false);
     else if (r == 1211) proc.midiFsToggle.store (true);
 }
@@ -830,6 +851,12 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
     const Colour accent = layerB ? cyan : orange;
     auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
     const int lt = proc.learnTarget.load();
+    // pedale d'expression sur Distance : sens et course
+    auto addPedalItems = [this] (PopupMenu& pm)
+    {
+        pm.addItem (1202, "Invert pedal direction", true, proc.pedalInvert.load());
+        pm.addItem (1203, "Reset pedal range (" + proc.pedalRangeText() + ")", proc.pedalMax.load() > proc.pedalMin.load());
+    };
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
     if (learnIdx >= 0)
@@ -842,6 +869,7 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
         m.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
         m.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.ccMap[learnIdx].load() >= 0);
         m.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        if (learnIdx == InfiniteBowProcessor::learnDistance) { m.addSeparator(); addPedalItems (m); }
         return m;
     }
 
@@ -862,11 +890,14 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
 
     PopupMenu midi;
     midi.addSectionHeader ("MIDI Learn");
-    for (int i : { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 16 })
-        NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (InfiniteBowProcessor::learnDef (i).name) + " (" + ccText (i) + ")", i >= 16 ? icoSwitch : icoMidi, true, lt == i);
+    for (int i : { 18, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 16 })
+        NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (InfiniteBowProcessor::learnDef (i).name) + " (" + ccText (i) + ")", i == 16 || i == 17 ? icoSwitch : icoMidi, true, lt == i);
     midi.addSeparator();
     midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
     midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addSeparator();
+    midi.addSectionHeader ("Expression pedal (Distance)");
+    addPedalItems (midi);
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, ! proc.midiFsToggle.load());
     m.addSubMenu ("MIDI", midi);
