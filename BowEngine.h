@@ -88,6 +88,7 @@ public:
         fastA = coef (0.0005); fastR = coef (0.015);
         slowA = coef (0.040);  slowR = coef (0.400);
         agcK  = 1.0f - coef (0.030);
+        gestureUp = 1.0f - coef (0.025); gestureDown = 1.0f - coef (0.450);
         dcR   = (float) std::exp (-6.283185307 * 2.0 / sr);   // anti-DC à 2 Hz (peu de dispersion)
 
         reset();
@@ -109,7 +110,7 @@ public:
         swellLin = 0.0f; swell = 0.0f; susGain = 1.0f;
         sinceOnset = 1 << 30; quietTime = 0;
         modeFade = 1.0f; activeMode = params.mode; modeSwitching = false;
-        lfoPhase = 0.0; driftA = driftB = driftTarget = 0.0f; driftCount = 0;
+        gesture = 0.0f; lfoPhase = 0.0; driftA = driftB = driftTarget = 0.0f; driftCount = 0;
         injectSamples = 0;
         fbMix = 0.0f; fbTime = 0; fbPhase = 0.0; throbPhase = 0.0; fbHarm = 2; lastHarm = 0; lastHarmF0 = 0.0; stableHarm = 0; stableF0 = 0.0;
         glideActive = false;
@@ -155,8 +156,8 @@ public:
         const float curBuzz = gBuzz.next();
 
         // ---------------- suivi de hauteur ----------------
-        // pendant le larsen, l'ampli entretiendrait la corde : les bends restent suivis même quand la vraie corde est presque muette
-        const int event = tracker.process (x, params.gateDb, state == Bowing && fbMix > 0.15f);
+        // l'archet entretient la note : bends, vibrato et tige de vibrato restent suivis même quand la vraie corde est presque muette
+        const int event = tracker.process (x, params.gateDb, state == Bowing);
 
         // ---------------- attaque (nouvelle note pincée) ----------------
         // une attaque ne se redéclenche pas tant que la précédente n'est pas retombée
@@ -237,8 +238,8 @@ public:
         else modeFade = std::min (1.0f, modeFade + (float) (1.0 / (0.03 * sr)));
 
         // ---------------- hauteur courante (glide + vie) ----------------
-        // GLIDE pour les sauts de note, suivi rapide (6 ms) pour les bends et le vibrato
-        const float tauMs = glideActive ? std::max (1.0f, params.glideMs) : 6.0f;
+        // GLIDE pour les sauts de note, suivi rapide (4 ms) pour les bends et le vibrato
+        const float tauMs = glideActive ? std::max (1.0f, params.glideMs) : 4.0f;
         const float gk = 1.0f - (float) std::exp (-1.0 / (tauMs * 0.001 * sr));
         logCur += (logTarget - logCur) * gk;
         if (glideActive && std::fabs (logTarget - logCur) < 0.004) glideActive = false;
@@ -255,7 +256,10 @@ public:
         driftA += (driftTarget - driftA) * dk;
         driftB += (driftA - driftB) * dk;
 
-        const float cents = params.life * (10.0f * (float) std::sin (6.283185307 * lfoPhase) + 6.0f * driftB);
+        // LIFE s'efface pendant un bend, un vibrato ou un coup de tige du guitariste, puis revient doucement : les deux ne se mélangent pas
+        const float move = glideActive ? 0.0f : std::clamp (((float) std::fabs (logTarget - logCur) * 17.3123f - 0.02f) / 0.05f, 0.0f, 1.0f);
+        gesture += (move - gesture) * (move > gesture ? gestureUp : gestureDown);
+        const float cents = params.life * (1.0f - 0.9f * std::min (1.0f, 1.5f * gesture)) * (10.0f * (float) std::sin (6.283185307 * lfoPhase) + 6.0f * driftB);
         const double hz = std::exp (logCur) * std::pow (2.0, cents / 1200.0);
         const int div = activeMode == 0 ? 1 : (activeMode == 1 ? 2 : 3);
         const double loopHz = std::min (hz * div, sr * 0.2);
@@ -647,6 +651,7 @@ private:
     int activeMode = 0; bool modeSwitching = false; float modeFade = 1.0f;
 
     double lfoPhase = 0.0;
+    float gesture = 0.0f, gestureUp = 0.0f, gestureDown = 0.0f;   // le guitariste fait bouger la hauteur (0..1)
     float driftA = 0, driftB = 0, driftTarget = 0;
     int driftCount = 0;
     uint32_t rng = 0x1234567u;

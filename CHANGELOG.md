@@ -1,5 +1,12 @@
 # ARC - historique des modifications
 
+## 3.4.2 (24 déc. 2026)
+- Bends, vibrato des doigts et tige de vibrato suivis pendant toute la tenue de la note. Avant, dès que la vraie corde passait sous le seuil SENS, l'archet gardait une hauteur fixe et ignorait le geste.
+- Corde presque muette : écoute dédiée, limitée aux alentours de la note tenue et débarrassée des bruits graves ; le bruit de fond de la guitare est appris au repos, et la note tenue ne bouge plus quand il ne reste que lui.
+- Notes dont une harmonique domine : les mouvements restent suivis de proche en proche.
+- Gestes rapides : hauteur plus réactive (retard d'environ 20 ms au lieu de 27) et amplitude mieux respectée ; coups de tige de ± 2 demi-tons suivis sur les cordes de guitare.
+- LIFE s'efface pendant un bend ou un vibrato joué, puis revient doucement : le vibrato automatique ne se mélange plus à celui du guitariste.
+
 ## 3.4.1 (24 déc. 2026)
 - DISTANCE : l'effet complet est à 2.0 mm (par défaut) et l'archet ne va plus jamais plus près. La zone entre 2.0 mm et le contact (son plus fort, saturé, corde qui frise) est retirée ; un projet enregistré dans cette zone revient à 2.0 mm.
 - DISTANCE : montée plus douce et plus progressive, du silence à l'effet complet, sur toute la course de la pédale. Le son apparaît très doucement et arrive à l'effet complet sans à-coup ; mouvement plus souple même si la pédale est bougée vite.
