@@ -7,8 +7,8 @@
 //      avec contrôle automatique de gain (sustain infini)
 //   3. mode Harmonic : la corde virtuelle vibre sur son 2e (ou 3e) harmonique
 //   4. position de l'archet sur la corde (filtre en peigne), buzz, "vie"
-//   5. distance archet / corde (pédale d'expression) : plus près = plus fort, plus brillant, réponse plus rapide,
-//      jusqu'à la corde qui frise au contact ; plus loin = plus doux, plus rond, puis l'archet lâche la corde
+//   5. distance archet / corde (pédale d'expression) : de l'archet hors de la corde (silence) à la hauteur normale
+//      de jeu (2 mm, effet complet), en montée progressive ; jamais plus près
 //  Aucune dépendance JUCE : testable hors DAW.
 // =============================================================================
 #pragma once
@@ -37,7 +37,7 @@ struct BowParams
     float gateDb     = -45.0f; // seuil de détection
     bool  bow        = true;   // archet posé (on) / levé (off)
     bool  hold       = false;  // maintien infini, ignore l'étouffement
-    float distance   = 0.7f;   // proximité de l'archet : 0 = loin (la corde n'est plus entraînée) .. 0,7 = hauteur normale .. 1 = contact
+    float distance   = 0.7f;   // proximité de l'archet : 0 = loin (la corde n'est plus entraînée) .. 0,7 = hauteur normale (2 mm), effet complet
     float feedback   = 0.0f;   // larsen simulé : 0 = off, 1 = bascule rapide et franche
 };
 
@@ -151,9 +151,8 @@ public:
         curDistance = gDistance.next();
         const float curPosition = gPosition.next(), baseTone = gTone.next();
         const float under = std::clamp (1.0f - curDistance / kNormalDistance, 0.0f, 1.0f);                   // 0 = hauteur normale, 1 = loin
-        const float over  = std::clamp ((curDistance - kNormalDistance) / (1.0f - kNormalDistance), 0.0f, 1.0f);   // 1 = contact
-        curTone = std::clamp (baseTone + 0.24f * over - 0.40f * under, 0.0f, 1.15f);
-        const float curBuzz = std::min (1.0f, gBuzz.next() + 0.5f * std::max (0.0f, over - 0.6f) / 0.4f);    // la corde frise contre l'archet
+        curTone = std::clamp (baseTone - 0.40f * under, 0.0f, 1.0f);
+        const float curBuzz = gBuzz.next();
 
         // ---------------- suivi de hauteur ----------------
         // pendant le larsen, l'ampli entretiendrait la corde : les bends restent suivis même quand la vraie corde est presque muette
@@ -214,7 +213,7 @@ public:
         // enveloppe de sortie (montée façon archet / extinction)
         if (state == Bowing)
         {
-            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec * (1.0f + 1.2f * under - 0.6f * over)) * sr)));
+            swellLin = std::min (1.0f, swellLin + (float) (1.0 / (std::max (0.005f, params.attackSec * (1.0f + 1.2f * under)) * sr)));
             swell = swellLin * swellLin;
         }
         else if (state == Releasing)
@@ -300,7 +299,7 @@ public:
         const float bp = bpB0 * s + bpZ1;
         bpZ1 = bpZ2 - bpA1 * bp;            // forme transposée directe II (b1 = 0, b2 = -b0)
         bpZ2 = -bpB0 * s - bpA2 * bp;
-        const float drive = kSat + 0.30f * over - 0.25f * under;       // plus près : l'ampli de l'archet pousse plus fort
+        const float drive = kSat - 0.25f * under;       // plus loin : l'ampli de l'archet pousse moins fort
         float w = g * ((1.0f - drive) * s + drive * sat + kFund * bp) + inj;
         w = kClip * fastTanh (w / kClip);
         str[(size_t) wIdx] = w;
@@ -405,18 +404,10 @@ public:
             voice *= 1.0f + (0.14f + 0.30f * loose) * fbMix * (float) std::sin (6.283185307 * throbPhase);
             m = fbMix * fbMix * (3.0f - 2.0f * fbMix) * swGain * (0.55f + 0.45f * grip);   // montée en S
         }
-        float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
-        edgeLp += edgeA * (mixed - edgeLp);
-        if (over > 0.0f)                                                       // tout près : son de cor, puis de guitare saturée
-        {
-            const float edge = mixed - edgeLp;                                 // harmoniques au-dessus de ~3 fois la note
-            const float hot = 0.30f * fastTanh ((mixed + 2.6f * over * edge) * (1.0f + 0.5f * over) / 0.30f);
-            mixed += (hot - mixed) * std::min (1.0f, over * 5.0f);
-        }
-
-        // la corde a une inertie : elle se charge vite quand l'archet approche, elle s'éteint un peu plus lentement quand il s'éloigne
+        const float mixed = out * (1.0f - 0.85f * m) + voice * 0.16f * susGain * m;
+        // la corde a une inertie : elle se charge en douceur quand l'archet approche, elle s'éteint un peu plus lentement quand il s'éloigne
         const float gainGoal = distanceGain (curDistance);
-        bowGain += (gainGoal - bowGain) * (float) (1.0 / ((gainGoal > bowGain ? 0.045 - 0.02 * over : 0.080) * sr));
+        bowGain += (gainGoal - bowGain) * (float) (1.0 / ((gainGoal > bowGain ? 0.110 : 0.130) * sr));
 
         const float y = mixed * swell * modeFade * wob * bowGain * 0.6f;
         return 0.95f * fastTanh (y / 0.95f);                                   // garde-fou de niveau
@@ -426,7 +417,7 @@ public:
     float getPitchHz() const  { return havePitch ? (float) std::exp (logTarget) : 0.0f; }
     int   getState() const    { return (int) state; }
     float getStringLevel() const { return std::min (1.0f, std::min (1.0f, aEnv / kTarget) * swell * bowGain); }
-    float getDistance() const { return curDistance; }          // 0 = loin .. 1 = contact, lissée
+    float getDistance() const { return curDistance; }          // 0 = loin .. 0,7 = hauteur normale, lissée
     float getFeedbackAmount() const { return fbMix * swell * std::min (1.0f, bowGain); }
     int   getFeedbackHarmonic() const { return fbHarm; }
 
@@ -442,13 +433,13 @@ private:
         return x * (27.0f + x2) / (27.0f + 9.0f * x2);
     }
 
-    // niveau selon la distance : 0 dB à la hauteur normale, +4 dB au contact, -9 dB à mi-chemin vers le haut, silence loin de la corde
+    // niveau selon la distance : silence loin de la corde, montée très progressive au début, arrivée en douceur à l'effet complet (2 mm)
+    // (environ -24 dB au quart de la course, -10 dB à la moitié, -3 dB aux trois quarts)
     static float distanceGain (float d)
     {
-        if (d <= 0.004f) return 0.0f;
-        if (d < kNormalDistance) return std::pow (d / kNormalDistance, 1.5f);
-        const float v = std::min (1.0f, (d - kNormalDistance) / (1.0f - kNormalDistance));
-        return 1.0f + 0.64f * v - 0.06f * v * v;
+        const float v = std::clamp (d / kNormalDistance, 0.0f, 1.0f);
+        if (v <= 0.004f) return 0.0f;
+        return std::pow (0.5f * v + 0.5f * v * v * (3.0f - 2.0f * v), 1.7f);
     }
 
     void pushHist (float s) { hist[(size_t) hIdx] = s; hIdx = (hIdx + 1) & mask; }
@@ -479,7 +470,6 @@ private:
         // brillance relative à la note (6x à 96x la fréquence de boucle) : timbre homogène sur le manche
         const double fc = std::min (loopHz * 6.0 * std::pow (2.0, curTone * 4.0), sr * 0.45);
         lpA = (float) (1.0 - std::exp (-6.283185307 * fc / sr));
-        edgeA = (float) (1.0 - std::exp (-6.283185307 * std::min (loopHz * 3.0, sr * 0.3) / sr));
         // retard de phase de la boucle (passe-bas + anti-DC) à la fréquence jouée
         const double w = 6.283185307 * loopHz / sr;
         const std::complex<double> z1 = std::polar (1.0, -w);
@@ -634,7 +624,7 @@ private:
     double sr = 48000.0;
     PitchTracker tracker;
     GestureSmoother gDistance, gPosition, gTone, gBuzz;
-    float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f, edgeLp = 0.0f, edgeA = 0.1f;
+    float curDistance = kNormalDistance, curTone = 0.5f, bowGain = 1.0f;
 
     std::vector<float> str, hist;
     int mask = 0, wIdx = 0, hIdx = 0;

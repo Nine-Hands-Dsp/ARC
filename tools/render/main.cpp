@@ -60,9 +60,9 @@ int main (int argc, char** argv)
     playing (0, 110.0f, 0.0f, "HOLD FOOTSWITCH  =  CC 64", "arc_play_assigned");
     playing (0, 110.0f, 0.0f, "ATTACK  600 ms  (MIDI 59)  |  CC64=127  |  HOLD", "arc_play_hold");
     playing (7, 110.0f, 0.8f, {}, "arc_play_larsen");
-    // distance de l'archet : eloigne, hauteur normale, contact (reglage bleu de TONE)
+    // distance de l'archet : hors de la corde ou presque, a mi-course, hauteur normale (reglage bleu de TONE)
     struct D { float d, lvl; const char* n; };
-    for (auto d : { D { 0.25f, 0.22f, "arc_dist_loin" }, D { 0.70f, 0.85f, "arc_dist_normal" }, D { 1.0f, 1.0f, "arc_dist_contact" } })
+    for (auto d : { D { 0.10f, 0.05f, "arc_dist_loin" }, D { 0.42f, 0.42f, "arc_dist_milieu" }, D { 0.70f, 0.85f, "arc_dist_normal" } })
     {
         proc.uiPitchHz.store (110.0f); proc.uiState.store (2); proc.uiLevel.store (d.lvl); proc.uiFeedback.store (0.0f);
         state (0, true, false, true, 100, {});

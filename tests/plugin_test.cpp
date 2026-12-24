@@ -32,17 +32,17 @@ int main()
     run (11, 2, 60); run (11, 116, 60);
     const double toeUp = run (11, 116, 300), toeDown = run (11, 2, 90);       // sans vider la file : comme un rendu hors ligne
     std::printf ("       normal %.1f dB | pedale 116 : %.1f dB | pedale 2 : %.1f dB\n", n0, toeUp, toeDown);
-    check (toeUp < -70 && toeDown > n0 + 2, "la pedale agit sans attendre le thread de la fenetre (rendu hors ligne), butees 2-116 exactes, sens inverse par defaut");
-    pump (100); check (dist() > 0.99f, "le parametre suit la pedale : " + p.apvts.getParameter ("distance")->getCurrentValueAsText());
+    check (toeUp < -70 && std::abs (toeDown - n0) < 1.0, "la pedale agit sans attendre le thread de la fenetre (rendu hors ligne), butees 2-116 exactes, sens inverse par defaut");
+    pump (100); check (std::abs (dist() - 0.7f) < 1e-3f, "le parametre suit la pedale : " + p.apvts.getParameter ("distance")->getCurrentValueAsText());
     run (-1, 0, 4);
-    p.apvts.getParameter ("distance")->setValueNotifyingHost (0.7f);
-    check (std::abs (run (-1, 0, 90) - n0) < 1.0, "un reglage a la souris reprend la main sur la pedale");
-    p.pedalInvert = false; check (run (11, 116, 90) > n0 + 2, "Invert pedal direction desactive : 116 = contact");
+    p.apvts.getParameter ("distance")->setValueNotifyingHost (0.4f);
+    check (run (-1, 0, 90) < n0 - 6.0, "un reglage a la souris reprend la main sur la pedale");
+    p.pedalInvert = false; check (std::abs (run (11, 116, 90) - n0) < 1.0, "Invert pedal direction desactive : 116 = effet complet, 2.0 mm");
     pump (60); p.setCurrentProgram (2); run (-1, 0, 2);
-    check (dist() > 0.99f, "un preset d'usine ne deplace pas la distance pilotee par une pedale");
+    check (std::abs (dist() - 0.7f) < 1e-3f, "un preset d'usine ne deplace pas la distance pilotee par une pedale");
     MemoryBlock mb; p.getStateInformation (mb);
     InfiniteBowProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
-    check (q.ccMap[18].load() == 11 && ! q.pedalInvert.load() && q.pedalMax.load() > 0.9f && q.apvts.getRawParameterValue ("distance")->load() > 0.99f, "projet enregistre / rouvert : CC, sens, course et distance gardes");
+    check (q.ccMap[18].load() == 11 && ! q.pedalInvert.load() && q.pedalMax.load() > 0.9f && q.apvts.getRawParameterValue ("distance")->load() > 0.69f, "projet enregistre / rouvert : CC, sens, course et distance gardes");
     {   // projet 3.3.3 : pas de parametre distance
         auto xml = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
         for (auto* e = xml->getFirstChildElement(); e != nullptr; e = e->getNextElement()) if (e->getStringAttribute ("id") == "distance") { xml->removeChildElement (e, true); break; }
@@ -50,6 +50,14 @@ int main()
         MemoryBlock old; AudioProcessor::copyXmlToBinary (*xml, old);
         InfiniteBowProcessor r; r.setStateInformation (old.getData(), (int) old.getSize());
         check (std::abs (r.apvts.getRawParameterValue ("distance")->load() - 0.7f) < 1e-4f && r.ccMap[18].load() < 0 && r.pedalInvert.load(), "ancien projet : distance normale (son inchange)");
+    }
+    {   // projet 3.4.0 enregistre au contact (1.0) : ramene a 2.0 mm, l'effet complet
+        auto xml = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        for (auto* e = xml->getFirstChildElement(); e != nullptr; e = e->getNextElement()) if (e->getStringAttribute ("id") == "distance") e->setAttribute ("value", 1.0);
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*xml, old);
+        InfiniteBowProcessor r; r.setStateInformation (old.getData(), (int) old.getSize());
+        auto* d = r.apvts.getParameter ("distance");
+        check (r.apvts.getRawParameterValue ("distance")->load() <= 0.7001f && d->getCurrentValueAsText() == "2.0 mm" && d->getText (1.0f, 20) == "2.0 mm", "projet 3.4.0 au contact : ramene a 2.0 mm, jamais plus pres");
     }
     // fenetre : preset -> nom affiche, pas de ligne d'etat ; reglage -> ligne d'etat ; dessin repete = identique
     std::unique_ptr<AudioProcessorEditor> ed (p.createEditor());

@@ -133,14 +133,14 @@ def build(sections, title):
     print(OUT)
 # ---------- contenu de la notice ARC (vérifié contre PluginEditor.cpp / PluginProcessor.cpp / README) ----------
 PRESET_VALUES = [  # Attack, Release, Voice, Position, Tone, Life, Glide, Buzz, Dry, Bow, Space, Feedback (presets d'usine)
-    ("1", "600 ms", "400 ms", "Normal", "25 %", "50 %", "30 %", "40 ms", "0 %", "0 %", "80 %", "25 %", "0 %"),
-    ("2", "1.2 s", "600 ms", "Normal", "12 %", "68 %", "55 %", "60 ms", "0 %", "0 %", "80 %", "35 %", "0 %"),
-    ("3", "900 ms", "1.2 s", "Harm", "50 %", "22 %", "40 %", "80 ms", "0 %", "0 %", "75 %", "60 %", "0 %"),
-    ("4", "800 ms", "1.5 s", "Harm", "30 %", "45 %", "50 %", "50 ms", "0 %", "15 %", "70 %", "70 %", "0 %"),
-    ("5", "700 ms", "1 s", "Harm+", "35 %", "55 %", "35 %", "40 ms", "0 %", "0 %", "70 %", "55 %", "0 %"),
-    ("6", "300 ms", "800 ms", "Normal", "4 %", "90 %", "20 %", "20 ms", "70 %", "0 %", "75 %", "20 %", "0 %"),
-    ("7", "150 ms", "300 ms", "Normal", "20 %", "72 %", "40 %", "250 ms", "10 %", "25 %", "80 %", "20 %", "0 %"),
-    ("8", "1.2 s", "1.2 s", "Normal", "15 %", "75 %", "45 %", "30 ms", "15 %", "40 %", "85 %", "30 %", "85 %")]
+    ("1", "600 ms", "400 ms", "Normal", "25 %", "50 %", "8 %", "40 ms", "0 %", "0 %", "80 %", "25 %", "0 %"),
+    ("2", "1.2 s", "600 ms", "Normal", "12 %", "68 %", "20 %", "60 ms", "0 %", "0 %", "80 %", "35 %", "0 %"),
+    ("3", "900 ms", "1.2 s", "Harm", "50 %", "22 %", "12 %", "80 ms", "0 %", "0 %", "75 %", "60 %", "0 %"),
+    ("4", "800 ms", "1.5 s", "Harm", "30 %", "45 %", "15 %", "50 ms", "0 %", "15 %", "70 %", "70 %", "0 %"),
+    ("5", "700 ms", "1 s", "Harm+", "35 %", "55 %", "10 %", "40 ms", "0 %", "0 %", "70 %", "55 %", "0 %"),
+    ("6", "300 ms", "800 ms", "Normal", "4 %", "90 %", "5 %", "20 ms", "70 %", "0 %", "75 %", "20 %", "0 %"),
+    ("7", "150 ms", "300 ms", "Normal", "20 %", "72 %", "10 %", "250 ms", "10 %", "25 %", "80 %", "20 %", "0 %"),
+    ("8", "1.2 s", "1.2 s", "Normal", "15 %", "75 %", "12 %", "30 ms", "15 %", "40 %", "85 %", "30 %", "85 %")]
 PV_HDR = ["#", "Attack", "Release", "Voice", "Position", "Tone", "Life", "Glide", "Buzz", "Dry", "Bow", "Space", "Feedb."]
 
 T = {
@@ -181,8 +181,8 @@ T = {
        ["3", "POSITION", "0–100 %", "Emplacement de l'archet : près du chevalet (0 %) brillant et nasal, au milieu de la corde (100 %) creux, façon clarinette.", "25 %"],
        ["3", "BUZZ", "0–100 %", "La corde frise contre l'archet, pour des sons granuleux.", "0 %"],
        ["4", "TONE", "0–100 %", "Brillance de la corde virtuelle ; elle suit la note, le timbre reste homogène sur tout le manche.", "50 %"],
-       ["4", "DISTANCE", "Hors de la corde – contact", "Hauteur de l'archet au-dessus de la corde. À gauche il s'éloigne : son plus doux, plus rond, jusqu'au silence. À droite il touche presque la corde : son plus fort, plus brillant, puis la corde frise. Voir ci-dessous.", "2.0 mm"],
-       ["5", "LIFE", "0–100 %", "Léger vibrato (environ 5 Hz) et petites instabilités naturelles de hauteur et de niveau.", "30 %"],
+       ["4", "DISTANCE", "Hors de la corde – 2.0 mm", "Hauteur de l'archet au-dessus de la corde. À fond à droite (2.0 mm) : effet complet. Vers la gauche il s'éloigne : son plus doux, plus rond, jusqu'au silence. Voir ci-dessous.", "2.0 mm"],
+       ["5", "LIFE", "0–100 %", "Léger vibrato (environ 5 Hz) et petites instabilités naturelles de hauteur et de niveau.", "8 %"],
        ["5", "GLIDE", "1–600 ms", "Portamento quand la note saute (hammer-on, pull-off, slide). Les bends et le vibrato des doigts ne sont jamais ralentis.", "40 ms"],
        ["6", "BOW LEVEL", "0–100 %", "Niveau du son d'archet.", "80 %"],
        ["6", "DRY", "0–100 %", "Niveau du son direct. À 0 %, son d'archet pur, sans attaque de médiator.", "0 %"],
@@ -190,9 +190,9 @@ T = {
        ["7", "OUTPUT", "−24 à +12 dB", "Volume de sortie final.", "0 dB"]],
  di_t="DISTANCE : approcher ou éloigner l'archet",
  di=["Sur un vrai EBow, la distance entre l'appareil et la corde dose l'énergie qu'elle reçoit. DISTANCE reproduit ce geste ; c'est le réglage à confier à une <b>pédale d'expression</b> (section 6).",
-     "<b>2.0 mm</b> (valeur par défaut) : la hauteur de jeu normale, le son habituel d'ARC.",
+     "<b>2.0 mm</b> (valeur par défaut, au plus près) : l'effet complet, le son habituel d'ARC. L'archet ne descend jamais plus bas.",
      "<b>De 2 mm à 12 mm</b> : l'archet s'éloigne. Le niveau baisse, les aigus s'effacent, la note monte plus lentement ; à <b>Off the string</b> la corde n'est plus entraînée et le son s'éteint. ARC garde la note : rapprochez l'archet, elle revient.",
-     "<b>De 2 mm au contact</b> : le son gagne environ 7 dB et s'enrichit en harmoniques (son de cor, puis de guitare saturée), la note part plus vite ; tout près de <b>Contact</b>, la corde frise contre l'archet, comme avec BUZZ.",
+     "<b>Course progressive</b> : depuis le silence, le son apparaît très doucement (environ −22 dB au quart de la course, −9 dB à la moitié, −3 dB aux trois quarts) et arrive sans à-coup à l'effet complet.",
      "Le mouvement est lissé et la corde garde un peu d'inertie : aucun palier ni clic, même avec une pédale MIDI en 128 pas. L'écran de corde montre l'archet qui monte au-dessus de la corde ou s'y pose."],
  voice_t="VOICE",
  voice=["<b>NORMAL</b> : la corde est frottée sur sa fondamentale.", "<b>HARM</b> : la corde vibre sur son 2e harmonique, une octave au-dessus.",
@@ -232,7 +232,7 @@ T = {
      ["Hold footswitch", "Footswitch : à accrochage (tenu tant que ≥ 64, comme une pédale de sustain) ou momentané (chaque appui bascule)"]],
  pe_t="Pédale d'expression sur DISTANCE",
  pe=["Clic droit sur la pédale &gt; <b>MIDI</b> &gt; <b>Learn: Distance</b>, puis bougez votre pédale d'expression. (Ou MODE en bleu, puis clic droit sur le potard DISTANCE.)",
-     "Balayez la pédale une fois en entier : ARC apprend sa course réelle (beaucoup de pédales envoient 2 à 116 au lieu de 0 à 127) et les deux butées deviennent exactes : contact d'un côté, archet hors de la corde de l'autre. <b>Reset pedal range</b> efface la course apprise.",
+     "Balayez la pédale une fois en entier : ARC apprend sa course réelle (beaucoup de pédales envoient 2 à 116 au lieu de 0 à 127) et les deux butées deviennent exactes : effet complet (2.0 mm) d'un côté, archet hors de la corde de l'autre. <b>Reset pedal range</b> efface la course apprise.",
      "Si la pédale agit à l'envers, décochez <b>Invert pedal direction</b> (coché par défaut, comme sur Wharry et Crycat). Ces deux choix sont au clic droit sur DISTANCE et dans le sous-menu MIDI.",
      "Quand une pédale est apprise sur DISTANCE, changer de preset ne déplace pas l'archet : il reste où est votre pied."],
  mb=["Le HOLD MIDI s'ajoute au footswitch HOLD de l'écran. Effacer l'assignation de Hold relâche aussi un HOLD MIDI.",
@@ -315,7 +315,7 @@ def section(lang):
     f += [P(t["c_t"], "h1"), P(t["mode_t"], "h2")] + [P(x) for x in t["mode"]]
     f += [img("knobs_orange.png", W * 0.72), P(t["ko_cap"], "small"), img("knobs_blue.png", W * 0.72), P(t["kb_cap"], "small")]
     f += [P(t["set_t"], "h2"), table(t["sets"], [12 * mm, 20 * mm, 22 * mm, W - 72 * mm, 18 * mm])]
-    f += [KeepTogether([P(t["di_t"], "h2")] + bullets(t["di"]) + [Spacer(1, 1 * mm), img("distance.png", W * 0.80), P("De gauche à droite : archet éloigné, hauteur normale, contact.", "small")])]
+    f += [KeepTogether([P(t["di_t"], "h2")] + bullets(t["di"]) + [Spacer(1, 1 * mm), img("distance.png", W * 0.80), P("De gauche à droite : archet presque hors de la corde, à mi-course, effet complet (2.0 mm).", "small")])]
     f += [KeepTogether([P(t["voice_t"], "h2")] + bullets(t["voice"]) + [img("voice_diagram.png", W * 0.42), img("voice_selector.png", W * 0.40)])]
     f += [P(t["bend_t"], "h2")] + bullets(t["bend"]) + [KeepTogether([img("chart_bend.png", W * 0.46), P(t["bend_cap"], "small")]), PageBreak()]
     f += [P(t["fs_t"], "h1"), img("footswitches.png", W * 0.70), Spacer(1, 2 * mm)] + bullets(t["fs"])

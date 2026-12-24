@@ -442,10 +442,9 @@ void InfiniteBowEditor::drawMainScreen (Graphics& g)
     const float posFrac = 0.04f + 0.46f * proc.apvts.getRawParameterValue ("position")->load();
     const float bx = bridgeX - posFrac * (bridgeX - nutX);
     const bool bowOn = proc.apvts.getRawParameterValue ("bow")->load() > 0.5f;
-    // distance : a la hauteur normale l'archet touche la corde a l'ecran ; quand il s'eloigne il monte et son champ palit,
-    // quand il s'approche encore il grossit et son halo s'intensifie
+    // distance : a la hauteur normale (2 mm, au plus pres) l'archet touche la corde a l'ecran ; quand il s'eloigne il monte et son champ palit
     const float normal = wiga::BowEngine::kNormalDistance;
-    const float up = jlimit (0.0f, 1.0f, 1.0f - shownDistance / normal), near = jlimit (0.0f, 1.0f, (shownDistance - normal) / (1.0f - normal));
+    const float up = jlimit (0.0f, 1.0f, 1.0f - shownDistance / normal);
     const float by = cy - 31.0f * up, field = (1.0f - up) * (1.0f - up);
     if (bowOn && up > 0.01f)
     {
@@ -457,8 +456,8 @@ void InfiniteBowEditor::drawMainScreen (Graphics& g)
     }
     if (lvl > 0.02f && glow > 0.0f)
     {
-        const float hr = 40.0f + 6.0f * near;
-        ColourGradient hg (accC.withAlpha (jmin (1.0f, (0.35f + 0.25f * near) * lvl * glow)), bx, cy, accC.withAlpha (0.0f), bx + hr, cy, true);
+        const float hr = 40.0f;
+        ColourGradient hg (accC.withAlpha (jmin (1.0f, 0.35f * lvl * glow)), bx, cy, accC.withAlpha (0.0f), bx + hr, cy, true);
         g.setGradientFill (hg);
         g.fillEllipse (bx - hr, cy - hr, hr * 2.0f, hr * 2.0f);
     }
@@ -468,7 +467,7 @@ void InfiniteBowEditor::drawMainScreen (Graphics& g)
         g.setGradientFill (dg);
         g.fillEllipse (bx - 12.0f, by - 12.0f, 24.0f, 24.0f);
     }
-    const float dr = (bowOn ? 4.5f : 3.0f) + 1.8f * near;
+    const float dr = bowOn ? 4.5f : 3.0f;
     g.setColour (accC.withAlpha (bowOn ? 1.0f - 0.35f * up : 0.45f));
     g.fillEllipse (bx - dr, by - dr, dr * 2.0f, dr * 2.0f);
     const bool bowing = proc.uiState.load() == 2;

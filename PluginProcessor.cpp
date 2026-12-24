@@ -8,15 +8,15 @@
 //==============================================================================
 const BowPreset InfiniteBowProcessor::factoryPresets[numFactoryPresets] =
 {
-    { "Classic Bow",     0.60f, 0.40f, 1.00f, 0, 0.25f, 0.50f,  40.0f, 0.30f, 0.00f, -45.0f, 0.00f, 0.80f, 0.25f, 0.0f, 0.00f },
-    { "Violin Swell",    1.20f, 0.60f, 1.00f, 0, 0.12f, 0.68f,  60.0f, 0.55f, 0.00f, -45.0f, 0.00f, 0.80f, 0.35f, 0.0f, 0.00f },
-    { "Ethereal Flute",  0.90f, 1.20f, 1.00f, 1, 0.50f, 0.22f,  80.0f, 0.40f, 0.00f, -45.0f, 0.00f, 0.75f, 0.60f, 0.0f, 0.00f },
-    { "Octave Choir",    0.80f, 1.50f, 1.00f, 1, 0.30f, 0.45f,  50.0f, 0.50f, 0.00f, -45.0f, 0.15f, 0.70f, 0.70f, 0.0f, 0.00f },
-    { "Fifth Shimmer",   0.70f, 1.00f, 1.00f, 2, 0.35f, 0.55f,  40.0f, 0.35f, 0.00f, -45.0f, 0.00f, 0.70f, 0.55f, 0.0f, 0.00f },
-    { "Buzz Drone",      0.30f, 0.80f, 1.00f, 0, 0.04f, 0.90f,  20.0f, 0.20f, 0.70f, -45.0f, 0.00f, 0.75f, 0.20f, 0.0f, 0.00f },
-    { "Slide Lead",      0.15f, 0.30f, 1.00f, 0, 0.20f, 0.72f, 250.0f, 0.40f, 0.10f, -45.0f, 0.25f, 0.80f, 0.20f, 0.0f, 0.00f },
+    { "Classic Bow",     0.60f, 0.40f, 1.00f, 0, 0.25f, 0.50f,  40.0f, 0.08f, 0.00f, -45.0f, 0.00f, 0.80f, 0.25f, 0.0f, 0.00f },
+    { "Violin Swell",    1.20f, 0.60f, 1.00f, 0, 0.12f, 0.68f,  60.0f, 0.20f, 0.00f, -45.0f, 0.00f, 0.80f, 0.35f, 0.0f, 0.00f },
+    { "Ethereal Flute",  0.90f, 1.20f, 1.00f, 1, 0.50f, 0.22f,  80.0f, 0.12f, 0.00f, -45.0f, 0.00f, 0.75f, 0.60f, 0.0f, 0.00f },
+    { "Octave Choir",    0.80f, 1.50f, 1.00f, 1, 0.30f, 0.45f,  50.0f, 0.15f, 0.00f, -45.0f, 0.15f, 0.70f, 0.70f, 0.0f, 0.00f },
+    { "Fifth Shimmer",   0.70f, 1.00f, 1.00f, 2, 0.35f, 0.55f,  40.0f, 0.10f, 0.00f, -45.0f, 0.00f, 0.70f, 0.55f, 0.0f, 0.00f },
+    { "Buzz Drone",      0.30f, 0.80f, 1.00f, 0, 0.04f, 0.90f,  20.0f, 0.05f, 0.70f, -45.0f, 0.00f, 0.75f, 0.20f, 0.0f, 0.00f },
+    { "Slide Lead",      0.15f, 0.30f, 1.00f, 0, 0.20f, 0.72f, 250.0f, 0.10f, 0.10f, -45.0f, 0.25f, 0.80f, 0.20f, 0.0f, 0.00f },
     // larsen : la note jouée reste audible (DRY), puis "fleurit" vers l'harmonique qui accroche
-    { "Larsen",          1.20f, 1.20f, 1.00f, 0, 0.15f, 0.75f,  30.0f, 0.45f, 0.15f, -45.0f, 0.40f, 0.85f, 0.30f, 0.0f, 0.85f },
+    { "Larsen",          1.20f, 1.20f, 1.00f, 0, 0.15f, 0.75f,  30.0f, 0.12f, 0.15f, -45.0f, 0.40f, 0.85f, 0.30f, 0.0f, 0.85f },
 };
 
 //==============================================================================
@@ -62,13 +62,12 @@ void InfiniteBowProcessor::resetMidiMap()
 }
 
 //==============================================================================
-// hauteur de l'archet au-dessus de la corde : contact .. 2 mm (hauteur normale) .. 12 mm, puis plus d'effet sur la corde
+// hauteur de l'archet au-dessus de la corde : 2 mm (hauteur normale, effet complet) .. 12 mm, puis plus d'effet sur la corde
 juce::String InfiniteBowProcessor::distanceText (float v)
 {
     constexpr float n = wiga::BowEngine::kNormalDistance;
-    if (v >= 0.995f) return "Contact";
     if (v <= 0.005f) return "Off the string";
-    const float mm = v >= n ? 2.0f * (1.0f - v) / (1.0f - n) : 2.0f + 10.0f * std::pow (1.0f - v / n, 1.2f);
+    const float mm = 2.0f + 10.0f * std::pow (juce::jmax (0.0f, 1.0f - v / n), 1.2f);
     return juce::String (mm, 1) + " mm";
 }
 
@@ -161,7 +160,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout InfiniteBowProcessor::create
 
     // v3.4 : toujours en dernier (les automations des projets existants gardent leurs numéros)
     p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "distance", 1 }, "Distance",
-        NormalisableRange<float> (0.0f, 1.0f), wiga::BowEngine::kNormalDistance,
+        NormalisableRange<float> (0.0f, wiga::BowEngine::kNormalDistance), wiga::BowEngine::kNormalDistance,   // jamais plus pres que 2 mm
         AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return distanceText (v); })));
 
     return { p.begin(), p.end() };
