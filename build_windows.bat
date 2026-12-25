@@ -1,5 +1,5 @@
 @echo off
-rem ARC v3.5.0 (NINE HANDS | DSP) - compilation VST3 Windows
+rem ARC v3.6.0 (NINE HANDS | DSP) - compilation VST3 Windows
 rem Prerequis : Visual Studio 2022 (charge de travail "Developpement Desktop en C++"), CMake 3.22+, Git
 cd /d "%~dp0"
 cmake -B build -G "Visual Studio 17 2022" -A x64

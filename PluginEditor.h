@@ -47,6 +47,9 @@ public:
     void setGlowPercent (int pc) { glow = (float) pc / 100.0f; repaint(); }
     void setWindowHeight (int h) { setSize (juce::roundToInt ((float) h * arcui::UW / arcui::UH), h); }
     void flash (const juce::String& text, double seconds);
+    void say (const juce::String& text);
+    void stepPreset (int delta);
+    void loadFactory (int i);
     void settleForCapture();
 
 private:
@@ -86,7 +89,6 @@ private:
     void applyScale (float s);
     static constexpr int numSizes = 3;
     static int sizeHeight (int idx);
-    float openScale = -1.0f;
 
     // ------------------------------------------------------------- anti-gel v2
     void timerCallback() override;
@@ -109,6 +111,8 @@ private:
     juce::Typeface::Ptr poppinsMed, poppinsReg, poppinsBold;
     NineHandsMenu::MenuLnf menuLnf;
     wiga::WindowMinSize minSize;
+    NineHandsWindow::SizeKeeper sizeKeeper;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { say (s); } };
     int minW = 0, minH = 0, maxW = 0, maxH = 0, refH = 743;   // refH = « 100 % »
 
     // ------------------------------------------------------------- etat affiche

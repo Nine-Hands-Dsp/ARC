@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "NineHandsFolder.h"
 #include "PluginEditor.h"
 
 //==============================================================================
@@ -466,7 +465,7 @@ void InfiniteBowProcessor::timerCallback()
             }
 
     const int pg = pendingProgram.exchange (-1);
-    if (pg >= 0 && pg != currentPreset.load())
+    if (pg >= 0 && pg != presets.lastLoaded())
     {
         setCurrentProgram (pg);
         updateHostDisplay (juce::AudioProcessorListener::ChangeDetails().withProgramChanged (true));
@@ -478,6 +477,7 @@ void InfiniteBowProcessor::setCurrentProgram (int index)
 {
     index = juce::jlimit (0, numFactoryPresets - 1, index);
     currentPreset.store (index);
+    presets.noteFactory (index);
     const auto& pr = factoryPresets[index];
 
     auto set = [this] (const char* id, float value)
@@ -509,11 +509,8 @@ void InfiniteBowProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("preset", currentPreset.load(), nullptr);
-    state.setProperty ("uiSize", uiSizeIdx.load(), nullptr);
-    if (uiScale.load() > 0.0f)
-        state.setProperty ("uiScale", uiScale.load(), nullptr);   // taille propre à cette instance
-    else
-        state.removeProperty ("uiScale", nullptr);                // sinon : taille par défaut choisie
+    presets.store (state);
+    for (auto* old : { "uiSize", "uiScale" }) state.removeProperty (old, nullptr);
     for (int i = 0; i < numLearn; ++i)
         state.setProperty (juce::String ("cc_") + learnDef (i).id, ccMap[i].load(), nullptr);
     state.setProperty ("midiFsToggle", midiFsToggle.load(), nullptr);
@@ -531,20 +528,7 @@ void InfiniteBowProcessor::setStateInformation (const void* data, int sizeInByte
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto state = juce::ValueTree::fromXml (*xml);
-            {
-                const int pr = (int) state.getProperty ("preset", 0);
-                currentPreset.store (pr > 100 && pr <= 109 ? pr : juce::jlimit (0, numFactoryPresets - 1, pr));
-            }
-            uiScale.store ((float) (double) state.getProperty ("uiScale", -1.0));   // ancien format
-            {
-                // v3.2 : taille du menu ; projet plus ancien : sa taille si c'est une des trois tailles du menu (495 / 557 / 743)
-                int idx = -1;
-                const int hs[3] = { 495, 557, 743 };
-                const int h = juce::roundToInt (uiScale.load() * 743.0f);
-                for (int i = 0; i < 3; ++i) if (uiScale.load() > 0.0f && std::abs (h - hs[i]) <= 2) idx = i;
-                uiSizeIdx.store (juce::jlimit (-1, 2, (int) state.getProperty ("uiSize", idx)));
-                uiSizeIdx.store (-1);   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
-            }
+            currentPreset = presets.restore (state, (int) state.getProperty ("preset", 0));
             // assignations MIDI Learn (ancien projet sans ces propriétés : ancienne table d'usine Hold = CC64, le reste non assigné)
             constexpr int oldFactoryHoldCC = 64;   // table d'usine < 2.7.1
             bool untouched = true;
@@ -559,8 +543,8 @@ void InfiniteBowProcessor::setStateInformation (const void* data, int sizeInByte
             pedalInvert.store ((bool) state.getProperty ("pedalInvert", true));
             pedalMin.store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMin", 1.0)));
             pedalMax.store (juce::jlimit (0.0f, 1.0f, (float) (double) state.getProperty ("pedalMax", 0.0)));
-            presetSerial.fetch_add (1);
             apvts.replaceState (state);
+            presetSerial.fetch_add (1);
         }
     }
 }
@@ -576,61 +560,19 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 }
 
 //==============================================================================
-//  Presets utilisateur (9 emplacements) : tous les reglages du son
+//  Presets du dossier choisi (NineHandsPresets.h) : tous les reglages du son, sauf les footswitches BOW et HOLD
 //==============================================================================
-juce::File InfiniteBowProcessor::getUserPresetFile()
+
+
+void InfiniteBowProcessor::writePreset (juce::XmlElement& x) const
 {
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-             .getChildFile (nhd::folderName()).getChildFile ("Arc").getChildFile ("UserPresets.xml");
+    NineHandsPresets::writeParameters (*this, x, { "bow", "hold" });
 }
 
-bool InfiniteBowProcessor::saveUserPreset (int slot)
+void InfiniteBowProcessor::readPreset (const juce::XmlElement& x)
 {
-    if (slot < 1 || slot > 9) return false;
-    auto file = getUserPresetFile();
-    file.getParentDirectory().createDirectory();
-    std::unique_ptr<juce::XmlElement> root;
-    if (file.existsAsFile()) root = juce::XmlDocument::parse (file);
-    if (root == nullptr || ! root->hasTagName ("UserPresets")) root = std::make_unique<juce::XmlElement> ("UserPresets");
-    for (auto* e = root->getFirstChildElement(); e != nullptr; e = e->getNextElement())
-        if (e->getIntAttribute ("slot") == slot) { root->removeChildElement (e, true); break; }
-    auto* e = root->createNewChildElement ("Preset");
-    e->setAttribute ("slot", slot);
-    for (auto* prm : getParameters())
-        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
-            e->setAttribute (rp->getParameterID(), (double) rp->convertFrom0to1 (rp->getValue()));
-    const bool ok = root->writeTo (file);
-    if (ok) currentPreset = 100 + slot;
-    return ok;
+    juce::StringArray skip { "bow", "hold" };
+    if (ccMap[learnDistance].load() >= 0) skip.add ("distance");         // pilotée par une pédale : elle garde sa place
+    NineHandsPresets::readParameters (*this, x, skip);
 }
 
-bool InfiniteBowProcessor::loadUserPreset (int slot)
-{
-    const auto file = getUserPresetFile();
-    if (! file.existsAsFile()) return false;
-    auto root = juce::XmlDocument::parse (file);
-    if (root == nullptr) return false;
-    for (auto* e = root->getFirstChildElement(); e != nullptr; e = e->getNextElement())
-        if (e->getIntAttribute ("slot") == slot)
-        {
-            for (auto* prm : getParameters())
-                if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm))
-                    if (e->hasAttribute (rp->getParameterID())
-                        && ! (rp->getParameterID() == "distance" && ccMap[learnDistance].load() >= 0))
-                        rp->setValueNotifyingHost (rp->convertTo0to1 ((float) e->getDoubleAttribute (rp->getParameterID())));
-            currentPreset = 100 + slot;
-            presetSerial.fetch_add (1);
-            return true;
-        }
-    return false;
-}
-
-bool InfiniteBowProcessor::hasUserPreset (int slot) const
-{
-    const auto file = getUserPresetFile();
-    if (! file.existsAsFile()) return false;
-    if (auto root = juce::XmlDocument::parse (file))
-        for (auto* e = root->getFirstChildElement(); e != nullptr; e = e->getNextElement())
-            if (e->getIntAttribute ("slot") == slot) return true;
-    return false;
-}

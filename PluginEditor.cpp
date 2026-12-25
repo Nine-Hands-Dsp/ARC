@@ -1,7 +1,5 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
-#include "WigaWindowSize.h"
-#include "NineHandsGlow.h"
 
 using namespace arcui;
 using namespace juce;
@@ -68,7 +66,7 @@ InfiniteBowEditor::InfiniteBowEditor (InfiniteBowProcessor& p)
     glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
     layerB = proc.apvts.getRawParameterValue ("layer")->load() > 0.5f;
     voice  = jlimit (0, 2, roundToInt (proc.apvts.getRawParameterValue ("mode")->load()));
-    preset = proc.currentPreset.load();
+    preset = proc.currentPreset.load() == NineHandsPresets::editedIndex ? proc.presets.lastLoaded() : proc.currentPreset.load();
     for (int i = 0; i < 7; ++i)
         if (auto* prm = knobParam (i)) knobAngle[i] = startA + prm->getValue() * (endA - startA);
 
@@ -103,6 +101,24 @@ void InfiniteBowEditor::flash (const String& text, double seconds)
     statusAlpha = text.isNotEmpty() ? 1.0f : 0.0f;
 }
 
+// message apres un choix de preset : il reste affiche, le nom du preset revient ensuite
+void InfiniteBowEditor::say (const String& text)
+{
+    flash (text, 1.8);
+    presetSerialSeen = proc.presetSerial.load();
+}
+
+void InfiniteBowEditor::stepPreset (int delta)
+{
+    userPresets.step (delta, proc.currentPreset.load(), InfiniteBowProcessor::numFactoryPresets, [this] (int i) { loadFactory (i); });
+}
+
+void InfiniteBowEditor::loadFactory (int i)
+{
+    proc.setCurrentProgram (i);
+    proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withProgramChanged (true));
+}
+
 void InfiniteBowEditor::settleForCapture()
 {
     for (int i = 0; i < 40; ++i) timerCallback();
@@ -118,8 +134,6 @@ int InfiniteBowEditor::sizeHeight (int idx)
 void InfiniteBowEditor::applyScale (float s)
 {
     s = jlimit ((float) minH / (float) refH, (float) maxH / (float) refH, s);
-    openScale = -1.0f;
-    proc.uiScale.store (s);
     const int h = roundToInt ((float) refH * s);
     setSize (roundToInt ((float) h * UW / UH), h);
     minSize.enforceNow();
@@ -353,8 +367,8 @@ void InfiniteBowEditor::drawPrint (Graphics& g)
 
 juce::String InfiniteBowEditor::presetText() const
 {
-    if (preset > 100) return "USER " + String (preset - 100);
-    return String (preset + 1) + "   " + String (InfiniteBowProcessor::factoryPresets[jlimit (0, InfiniteBowProcessor::numFactoryPresets - 1, preset)].name).toUpperCase();
+    return proc.presets.line (proc.currentPreset.load(), InfiniteBowProcessor::numFactoryPresets,
+                              [] (int i) { return String (i + 1) + "   " + String (InfiniteBowProcessor::factoryPresets[i].name).toUpperCase(); });
 }
 
 juce::String InfiniteBowEditor::statusText() const
@@ -372,30 +386,23 @@ juce::String InfiniteBowEditor::statusText() const
 
 void InfiniteBowEditor::drawTopScreen (Graphics& g)
 {
-    // ecran du haut : barre de presets au repos ; la ligne d'etat la remplace tout de suite (jamais les deux textes a la fois)
+    // ecran du haut : fleches toujours affichees ; entre elles, le nom du preset ou la ligne d'etat (jamais les deux a la fois)
     const auto r = screenTop.reduced (4.0f, 3.5f);
     const Font f (FontOptions (poppinsMed).withHeight (20.0f));
     g.setFont (f);
-    if (statusAlpha > 0.0f)
-    {
-        Graphics::ScopedSaveState ss (g);
-        g.setColour ((layerB ? cyan : orange).withAlpha (statusAlpha));
-        g.drawFittedText (statusText(), r.reduced (18.0f, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
-        return;
-    }
-    const float a = 1.0f;
     auto arrow = [&] (Rectangle<float> ar, bool left, bool hot)
     {
         Path p; const auto c = ar.getCentre(); const float sz = 5.5f;
         if (left) p.addTriangle (c.x + sz * 0.6f, c.y - sz, c.x + sz * 0.6f, c.y + sz, c.x - sz * 0.8f, c.y);
         else      p.addTriangle (c.x - sz * 0.6f, c.y - sz, c.x - sz * 0.6f, c.y + sz, c.x + sz * 0.8f, c.y);
-        g.setColour (Colour (0xffd8dbe0).withAlpha ((hot ? 1.0f : 0.6f) * a));
+        g.setColour (Colour (0xffd8dbe0).withAlpha (hot ? 1.0f : 0.6f));
         g.fillPath (p);
     };
     arrow (r.withWidth (arrowW), true, hover.kind == HitKind::presetPrev);
     arrow (r.withTrimmedLeft (r.getWidth() - arrowW), false, hover.kind == HitKind::presetNext);
-    g.setColour (textCol.withAlpha ((hover.kind == HitKind::presetName ? 1.0f : 0.94f) * a));
-    g.drawFittedText (presetText(), r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.7f);
+    const bool status = statusAlpha > 0.0f;                    // la ligne d'etat remplace le nom du preset entre les fleches
+    g.setColour (status ? (layerB ? cyan : orange) : textCol.withAlpha (hover.kind == HitKind::presetName ? 1.0f : 0.94f));
+    g.drawFittedText (status ? statusText() : presetText(), r.reduced (arrowW, 0.0f).toNearestInt(), Justification::centred, 1, 0.6f);
 }
 
 void InfiniteBowEditor::drawMainScreen (Graphics& g)
@@ -578,6 +585,7 @@ void InfiniteBowEditor::timerCallback()
     const double now = Time::getMillisecondCounterHiRes();
     if ((void*) getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) useSoftwareRenderer();
     attachMinSize();
+    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { applyScale ((float) h / (float) refH); });
     if (getWidth() < minW - 2 || getHeight() < minH - 2) minSize.enforceNow();
 
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCache();
@@ -595,7 +603,7 @@ void InfiniteBowEditor::timerCallback()
         presetSerialSeen = serial;
         for (int i = 0; i < numWatch; ++i)
             if (auto* prm = proc.apvts.getParameter (watchIds[i])) lastValues[(size_t) i] = prm->getValue();
-        if (learnLine.isEmpty()) { statusUntil = 0.0; statusAlpha = 0.0f; }
+        statusUntil = learnLineUntil = 0.0; learnLine.clear();
     }
 
     // reglage qui vient de bouger (souris, automation, MIDI) -> ligne d'etat
@@ -605,7 +613,13 @@ void InfiniteBowEditor::timerCallback()
             const float v = prm->getValue();
             if (std::abs (v - lastValues[(size_t) i]) > 1.0e-5f)
             {
-                if (lastValues[(size_t) i] >= 0.0f) { lastParamId = watchIds[i]; statusUntil = now + 2500.0; }
+                if (lastValues[(size_t) i] >= 0.0f)
+                {
+                    lastParamId = watchIds[i]; statusUntil = now + 2500.0;
+                    // reglage du preset : son nom reste affiche, suivi de « * » (pas les footswitches, ni DISTANCE jouee a la pedale)
+                    if (lastParamId != "bow" && lastParamId != "hold" && ! (lastParamId == "distance" && proc.ccMap[InfiniteBowProcessor::learnDistance].load() >= 0))
+                        proc.currentPreset = NineHandsPresets::editedIndex;
+                }
                 lastValues[(size_t) i] = v;
             }
         }
@@ -631,12 +645,12 @@ void InfiniteBowEditor::timerCallback()
     }
     else if (now >= learnLineUntil) learnLine.clear();
 
-    statusAlpha = now < statusUntil ? 1.0f : jmax (0.0f, statusAlpha - 0.125f);
+    statusAlpha = now < statusUntil && statusText().isNotEmpty() ? 1.0f : 0.0f;       // la ligne d'etat remplace le nom du preset (sans fondu, jamais d'ecran vide) ; les fleches restent
 
     // etat des commandes
     const bool lb = proc.apvts.getRawParameterValue ("layer")->load() > 0.5f;
     const int  vc = jlimit (0, 2, roundToInt (proc.apvts.getRawParameterValue ("mode")->load()));
-    const int  pr = proc.currentPreset.load();
+    const int  cp = proc.currentPreset.load(), pr = cp == NineHandsPresets::editedIndex ? proc.presets.lastLoaded() : cp;       // la LED du preset reste allumee apres un reglage
     const bool bowOn  = proc.apvts.getRawParameterValue ("bow")->load() > 0.5f;
     const bool holdOn = proc.apvts.getRawParameterValue ("hold")->load() > 0.5f || proc.midiHold.load();
     if (lb != layerB || vc != voice || pr != preset) { layerB = lb; voice = vc; preset = pr; repaint(); }
@@ -764,12 +778,7 @@ void InfiniteBowEditor::mouseDown (const MouseEvent& e)
             prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getValue() > 0.5f ? 0.0f : 1.0f); prm->endChangeGesture();
         }
     };
-    auto setProgram = [this] (int i)
-    {
-        proc.setCurrentProgram ((i + InfiniteBowProcessor::numFactoryPresets) % InfiniteBowProcessor::numFactoryPresets);
-        proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withProgramChanged (true));
-        repaint();
-    };
+    if (h.kind == HitKind::presetPrev || h.kind == HitKind::presetNext || h.kind == HitKind::presetName) { statusUntil = learnLineUntil = 0.0; learnLine.clear(); }       // la ligne d'etat ne bloque pas les clics
     switch (h.kind)
     {
         case HitKind::knob:
@@ -781,13 +790,10 @@ void InfiniteBowEditor::mouseDown (const MouseEvent& e)
             if (auto* prm = proc.apvts.getParameter ("mode"))
             { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 ((float) h.index)); prm->endChangeGesture(); }
             break;
-        case HitKind::preset:     setProgram (h.index); break;
-        case HitKind::presetPrev: setProgram (preset - 1); break;
-        case HitKind::presetNext: setProgram (preset + 1); break;
-        case HitKind::presetName:
-            if (statusAlpha > 0.0f) { statusUntil = 0.0; learnLine.clear(); }  // un clic fait revenir la barre de presets
-            else showPresetMenu();
-            break;
+        case HitKind::preset:     loadFactory (h.index); break;
+        case HitKind::presetPrev: stepPreset (-1); break;
+        case HitKind::presetNext: stepPreset (1); break;
+        case HitKind::presetName: showPresetMenu(); break;
         case HitKind::bow:  footDown[0] = true; toggle ("bow");  askRepaint (Rectangle<float> (150.0f, 150.0f).withCentre (foot[0])); break;
         case HitKind::hold: footDown[1] = true; toggle ("hold"); askRepaint (Rectangle<float> (150.0f, 150.0f).withCentre (foot[1])); break;
         default: break;
@@ -848,13 +854,13 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
 {
     using namespace NineHandsMenu;
     const Colour accent = layerB ? cyan : orange;
-    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("not assigned"); };
+    auto ccText = [this] (int i) { const int cc = proc.ccMap[i].load(); return cc >= 0 ? "CC " + String (cc) : String ("Not Assigned"); };
     const int lt = proc.learnTarget.load();
     // pedale d'expression sur Distance : sens et course
     auto addPedalItems = [this] (PopupMenu& pm)
     {
-        pm.addItem (1202, "Invert pedal direction", true, proc.pedalInvert.load());
-        pm.addItem (1203, "Reset pedal range (" + proc.pedalRangeText() + ")", proc.pedalMax.load() > proc.pedalMin.load());
+        pm.addItem (1202, "Invert Pedal Direction", true, proc.pedalInvert.load());
+        pm.addItem (1203, "Reset Pedal Range (" + proc.pedalRangeText() + ")", proc.pedalMax.load() > proc.pedalMin.load());
     };
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
@@ -867,24 +873,17 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
                    accent, name, "MIDI: " + ccText (learnIdx));
         m.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
         m.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.ccMap[learnIdx].load() >= 0);
-        m.addItem (1200, "Cancel MIDI learn", lt >= 0);
+        m.addItem (1200, "Cancel MIDI Learn", lt >= 0);
         if (learnIdx == InfiniteBowProcessor::learnDistance) { m.addSeparator(); addPedalItems (m); }
         return m;
     }
 
-    addHeader (m, menuLnf.f, icoPedal, accent, "Arc", "Electronic bow  v" + String (JucePlugin_VersionString));
-    PopupMenu factory, load, save;
+    addHeader (m, menuLnf.f, icoPedal, accent, "Arc", "Electronic Bow  v" + String (JucePlugin_VersionString));
+    PopupMenu factory;
     for (int i = 0; i < InfiniteBowProcessor::numFactoryPresets; ++i)
         NineHandsMenu::addItem (factory, 100 + i, String (i + 1) + ". " + InfiniteBowProcessor::factoryPresets[i].name, icoDot, true, i == proc.currentPreset.load());
-    for (int slot = 1; slot <= 9; ++slot)
-    {
-        const bool exists = proc.hasUserPreset (slot);
-        load.addItem (200 + slot, "User " + String (slot) + (exists ? "" : "  (empty)"), exists, proc.currentPreset.load() == 100 + slot);
-        save.addItem (300 + slot, "User " + String (slot) + (exists ? "  (overwrite)" : ""));
-    }
-    m.addSubMenu ("Factory presets", factory);
-    m.addSubMenu ("Load user preset", load);
-    m.addSubMenu ("Save user preset", save);
+    m.addSubMenu ("Factory Presets", factory);
+    userPresets.add (m, proc.currentPreset.load());
     m.addSeparator();
 
     PopupMenu midi;
@@ -892,10 +891,10 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
     for (int i : { 18, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 16 })
         NineHandsMenu::addItem (midi, 1000 + i, "Learn: " + String (InfiniteBowProcessor::learnDef (i).name) + " (" + ccText (i) + ")", i == 16 || i == 17 ? icoSwitch : icoMidi, true, lt == i);
     midi.addSeparator();
-    midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-    midi.addItem (1201, "Clear all MIDI assignments");
+    midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+    midi.addItem (1201, "Clear All MIDI Assignments");
     midi.addSeparator();
-    midi.addSectionHeader ("Expression pedal (Distance)");
+    midi.addSectionHeader ("Expression Pedal (Distance)");
     addPedalItems (midi);
     midi.addSeparator();
     NineHandsWindow::addMidiFootswitchMode (midi, ! proc.midiFsToggle.load());
@@ -904,8 +903,8 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
 
     const char* labels[numSizes] = { "60 %", "75 %", "100 %" };
     const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    m.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, labels, heights, getHeight()));
-    m.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+    m.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, labels, heights, getHeight()));
+    m.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return m;
 }
 
@@ -915,7 +914,7 @@ void InfiniteBowEditor::showContextMenu (Point<float> u)
     m.showMenuAsync (PopupMenu::Options().withMousePosition(),
         [safe = Component::SafePointer<InfiniteBowEditor> (this)] (int r)
         {
-            if (safe == nullptr || r <= 0 || r == 9001) return;
+            if (safe == nullptr || r <= 0 || r == 9001 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
             int inst = ed.proc.uiSizeIdx.load();
             const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
@@ -924,12 +923,7 @@ void InfiniteBowEditor::showContextMenu (Point<float> u)
             if      (r == NineHandsWindow::idLatch)     ed.proc.midiFsToggle.store (false);
             else if (r == NineHandsWindow::idMomentary) ed.proc.midiFsToggle.store (true);
             else if (r >= 100 && r < 100 + InfiniteBowProcessor::numFactoryPresets)
-            {
-                ed.proc.setCurrentProgram (r - 100);
-                ed.proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withProgramChanged (true));
-            }
-            else if (r > 200 && r < 210) { if (ed.proc.loadUserPreset (r - 200)) ed.flash ("User " + String (r - 200), 1.5); }
-            else if (r > 300 && r < 310) { if (ed.proc.saveUserPreset (r - 300)) ed.flash ("Saved  User " + String (r - 300), 1.5); }
+                ed.loadFactory (r - 100);
             else if (r >= 1000) ed.handleMidiMenu (r);
             ed.repaint();
         });
@@ -940,15 +934,15 @@ void InfiniteBowEditor::showPresetMenu()
     PopupMenu m;
     m.setLookAndFeel (&menuLnf);
     NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, layerB ? cyan : orange, "Presets", presetText());
+    m.addSectionHeader ("Factory Presets");
     for (int i = 0; i < InfiniteBowProcessor::numFactoryPresets; ++i)
-        m.addItem (100 + i, String (i + 1) + ". " + InfiniteBowProcessor::factoryPresets[i].name, true, i == preset);
-    const auto area = (screenTop * k()).getSmallestIntegerContainer();
-    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (area)),
+        NineHandsMenu::addItem (m, 100 + i, String (i + 1) + ". " + InfiniteBowProcessor::factoryPresets[i].name, NineHandsMenu::icoDot, true, i == proc.currentPreset.load());
+    m.addSeparator();
+    userPresets.add (m, proc.currentPreset.load());
+    m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal ((screenTop * k()).getSmallestIntegerContainer())),
         [safe = Component::SafePointer<InfiniteBowEditor> (this)] (int r)
         {
-            if (safe == nullptr || r < 100) return;
-            safe->proc.setCurrentProgram (r - 100);
-            safe->proc.updateHostDisplay (AudioProcessorListener::ChangeDetails().withProgramChanged (true));
-            safe->repaint();
+            if (safe == nullptr || r == 0 || safe->userPresets.handle (r)) return;
+            if (r >= 100 && r < 200) safe->loadFactory (r - 100);
         });
 }
