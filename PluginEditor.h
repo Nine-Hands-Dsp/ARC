@@ -97,7 +97,6 @@ private:
     void useSoftwareRenderer();
     void rebuildCache();
     void askRepaint (juce::Rectangle<float> unitsRect);
-    void attachMinSize();
     void* lastPeer = nullptr;
     double lastRendererCheckMs = 0.0, lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0;
     int resizeSettle = 0;
@@ -110,7 +109,7 @@ private:
     std::unique_ptr<juce::Drawable> arcLogo, nhLogo;
     juce::Typeface::Ptr poppinsMed, poppinsReg, poppinsBold;
     NineHandsMenu::MenuLnf menuLnf;
-    wiga::WindowMinSize minSize;
+    NineHandsWindow::HostLock hostLock;                       // fenetre du DAW : jamais sous 60 %, jamais au-dela de 150 %
     NineHandsWindow::SizeKeeper sizeKeeper;
     NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const juce::String& s) { say (s); } };
     int minW = 0, minH = 0, maxW = 0, maxH = 0, refH = 743;   // refH = « 100 % »

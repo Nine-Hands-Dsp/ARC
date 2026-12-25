@@ -517,14 +517,14 @@ void InfiniteBowProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("pedalInvert", pedalInvert.load(), nullptr);
     state.setProperty ("pedalMin", pedalMin.load(), nullptr);
     state.setProperty ("pedalMax", pedalMax.load(), nullptr);
-    if (auto xml = state.createXml())
-        copyXmlToBinary (*xml, destData);
+    if (auto xml = state.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, destData); }
 }
 
 void InfiniteBowProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
+        ownSize.load (*xml);
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto state = juce::ValueTree::fromXml (*xml);

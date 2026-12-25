@@ -79,14 +79,13 @@ InfiniteBowEditor::InfiniteBowEditor (InfiniteBowProcessor& p)
     minH = sizeHeight (0); refH = sizeHeight (numSizes - 1); maxH = 1123;   // comme Darkbass : redimensionnable a la main jusqu'a ~150 %
     minW = roundToInt ((float) minH * UW / UH); maxW = roundToInt ((float) maxH * UW / UH);
     setOpaque (true);
-    setResizable (true, false);
+    setResizable (true, true);
     setResizeLimits (minW, minH, maxW, maxH);
     if (auto* c = getConstrainer()) c->setFixedAspectRatio ((double) UW / (double) UH);
-    minSize.setMinimumSize (minW, minH);
-    minSize.setMaximumSize (maxW, maxH);
+    hostLock.setLimits (minW, minH, maxW, maxH);
 
-    // taille choisie au menu pour ce projet, sinon celle de « Default size (new windows) »
-    applyScale ((float) sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)) / (float) refH);
+    // taille de la fenetre : celle choisie pour elle (enregistree avec le projet), sinon la taille par defaut
+    sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, sizeHeight (0) }, { 75, sizeHeight (1) }, { 100, sizeHeight (2) } }, maxH, [this] (int h) { applyScale ((float) h / (float) refH); });
     rebuildCache();
     startTimerHz (30);
 }
@@ -136,13 +135,12 @@ void InfiniteBowEditor::applyScale (float s)
     s = jlimit ((float) minH / (float) refH, (float) maxH / (float) refH, s);
     const int h = roundToInt ((float) refH * s);
     setSize (roundToInt ((float) h * UW / UH), h);
-    minSize.enforceNow();
+    hostLock.enforce();
 }
 
 void InfiniteBowEditor::resized()
 {
     resizeSettle = 4;                                     // anti-gel v2 : le cache du fond est refait par le timer
-    // seules les tailles choisies au menu sont enregistrees (pas celles tirees au coin)
 }
 
 //==============================================================================
@@ -164,21 +162,7 @@ void InfiniteBowEditor::useSoftwareRenderer()
 }
 
 void InfiniteBowEditor::visibilityChanged() { useSoftwareRenderer(); if (isShowing()) repaint(); }
-void InfiniteBowEditor::parentHierarchyChanged() { useSoftwareRenderer(); attachMinSize(); }
-
-void InfiniteBowEditor::attachMinSize()
-{
-    if (auto* peer = getPeer())
-    {
-        void* handle = peer->getNativeHandle();
-        if (handle != nullptr && ! minSize.isAttachedTo (handle))
-        {
-            auto* top = &peer->getComponent();
-            minSize.attach (handle, [safe = Component::SafePointer<Component> (top)] { return safe != nullptr ? safe->getWidth() : 0; });
-        }
-    }
-    else minSize.detach();
-}
+void InfiniteBowEditor::parentHierarchyChanged() { useSoftwareRenderer(); hostLock.track (*this); }
 
 // fond reduit a la taille reelle a l'ecran (net, sans crenelage) : timer seulement, jamais dans paint
 void InfiniteBowEditor::rebuildCache()
@@ -584,9 +568,8 @@ void InfiniteBowEditor::timerCallback()
 {
     const double now = Time::getMillisecondCounterHiRes();
     if ((void*) getPeer() != lastPeer || now - lastRendererCheckMs > 1000.0) useSoftwareRenderer();
-    attachMinSize();
-    sizeKeeper.tick (*this, getHeight(), [this] { return sizeHeight (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiSizeIdx.load(), numSizes)); }, [this] (int h) { applyScale ((float) h / (float) refH); });
-    if (getWidth() < minW - 2 || getHeight() < minH - 2) minSize.enforceNow();
+    hostLock.track (*this);
+    sizeKeeper.tick();
 
     if (resizeSettle > 0 && --resizeSettle == 0) rebuildCache();
     else if (resizeSettle == 0 && now - lastScaleCheckMs > 250.0) { lastScaleCheckMs = now; rebuildCache(); }
@@ -901,9 +884,7 @@ PopupMenu InfiniteBowEditor::buildContextMenu (int learnIdx)
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
 
-    const char* labels[numSizes] = { "60 %", "75 %", "100 %" };
-    const int heights[numSizes] = { sizeHeight (0), sizeHeight (1), sizeHeight (2) };
-    m.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, numSizes, labels, heights, getHeight()));
+    m.addSubMenu ("Plugin Size", sizeKeeper.menu());
     m.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
     return m;
 }
@@ -916,9 +897,7 @@ void InfiniteBowEditor::showContextMenu (Point<float> u)
         {
             if (safe == nullptr || r <= 0 || r == 9001 || safe->userPresets.handle (r)) return;
             auto& ed = *safe;
-            int inst = ed.proc.uiSizeIdx.load();
-            const int sz = NineHandsWindow::handleSize (r, JucePlugin_Name, numSizes, inst);
-            if (sz >= 0) { ed.proc.uiSizeIdx = inst; ed.applyScale ((float) sizeHeight (sz) / (float) ed.refH); return; }
+            if (ed.sizeKeeper.handle (r)) return;
             if (const int pc = NineHandsWindow::handleGlow (r, JucePlugin_Name)) { ed.glow = (float) pc / 100.0f; ed.repaint(); ed.flash ("Glow  " + String (pc) + " %", 1.5); return; }
             if      (r == NineHandsWindow::idLatch)     ed.proc.midiFsToggle.store (false);
             else if (r == NineHandsWindow::idMomentary) ed.proc.midiFsToggle.store (true);
