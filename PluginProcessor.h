@@ -64,7 +64,7 @@ public:
     std::atomic<int>   uiMidiVal { 0 };      // et sa valeur 0..127
     std::atomic<bool>  midiHold  { false };  // pédale de sustain (CC64) = Hold
     std::atomic<int>   currentPreset { 0 };    // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
     void readPreset (const juce::XmlElement&);
